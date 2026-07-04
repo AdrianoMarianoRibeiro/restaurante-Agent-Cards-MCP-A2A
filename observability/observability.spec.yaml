@@ -1,0 +1,86 @@
+id: observability
+version: 1.0.0
+description: >
+  Especificação de observabilidade do sistema multiagente do restaurante.
+  Cobre logs estruturados, tracing distribuído (trace_id por card),
+  métricas, auditoria e três históricos (card, agentes, chamadas MCP).
+
+# ---------------------------------------------------------------------------
+logs:
+  format: json
+  fields: [ts, level, actor, msg, data]
+  levels: [debug, info, warn, error]
+  retention: 500_entries_ring_buffer   # demo; produção: 30d em storage externo
+  stream: true                         # emitido via SSE kind:"log"
+  examples:
+    - { level: info,  actor: coordenador, msg: "Coordenador classificou card card_10 → Caixa (score 6)" }
+    - { level: warn,  actor: coordenador, msg: "A2A retry caixa [task.assigned]" }
+    - { level: error, actor: coordenador, msg: "A2A DEAD LETTER delivery [task.assigned]: excedeu retries" }
+
+# ---------------------------------------------------------------------------
+tracing:
+  strategy: one_trace_per_card
+  trace_id: gerado na criação do card (campo card.trace_id)
+  span_fields: [id, trace_id, name, actor, start, attrs]
+  spans_tipicos:
+    - card.created            # actor: cliente
+    - coordenador.analyze     # actor: coordenador
+    - coordenador.validate
+    - "<agente>.execute"      # actor: especialista
+  propagation: trace_id viaja no envelope A2A e nas chamadas MCP
+  export: otlp (produção) | ring buffer (demo)
+
+# ---------------------------------------------------------------------------
+metrics:
+  counters:
+    - cards_created
+    - cards_done
+    - cards_cancelled
+    - a2a_sent
+    - a2a_acked
+    - a2a_retried
+    - mcp_calls
+  by_agent:
+    description: contador de tarefas executadas por agente (store.metrics.by_agent)
+  derived (produção):
+    - a2a_success_rate = a2a_acked / a2a_sent
+    - dead_letter_rate = dlq_count / a2a_sent
+    - avg_card_lead_time = média(done.at - created.at)
+    - avg_time_in_column = média(duration_ms) por coluna
+  endpoint: GET /api/observability
+
+# ---------------------------------------------------------------------------
+auditoria:
+  description: trilha imutável de decisões e movimentações sensíveis
+  eventos_auditados:
+    - card.moved       # inclui actor, from, to, reason, duration_ms
+    - task.assigned    # decisão de classificação do coordenador
+    - card.validated / card.done / card.rejected
+    - a2a DEAD_LETTER  # falhas de comunicação
+    - pagamentos (payment-mcp.charge) e baixas de estoque (inventory-mcp.consume)
+  campos: [ts, actor, action, target, before, after, reason]
+
+# ---------------------------------------------------------------------------
+historicos:
+  historico_do_card:
+    source: card.history[]
+    record: { from, to, actor, at, duration_ms, reason }
+    endpoint: GET /api/cards/:id
+  historico_dos_agentes:
+    source: store.metrics.by_agent + logs filtrados por actor
+    inclui: tarefas aceitas, concluídas, falhas, tempo médio de execução
+  historico_chamadas_mcp:
+    source: store.mcpCalls[]
+    record: { id, mcp, mcp_name, method, actor, args, ts, status, latency_ms, result }
+    endpoint: GET /api/observability (campo mcpCalls)
+
+# ---------------------------------------------------------------------------
+dashboards (sugeridos p/ produção):
+  - Lead time por card e por coluna (Kanban cumulative flow)
+  - Taxa de sucesso / retry / dead-letter A2A
+  - Volume e latência de chamadas por MCP
+  - Carga por especialista (by_agent)
+alertas:
+  - dead_letter_rate > 5% em 5min       -> page on-call
+  - avg_card_lead_time > SLA            -> warn
+  - mcp latency p95 > 2s                -> warn

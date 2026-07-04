@@ -1,0 +1,93 @@
+id: cozinheiro
+version: 1.0.0
+description: >-
+  Especialista em preparo de pratos do cardapio; consulta estoque, lanca comanda
+  no KDS e executa a receita ate a expedicao.
+
+capabilities:
+  - preparo-de-pratos
+  - execucao-de-receitas
+  - gestao-de-comanda-kds
+
+skills:
+  - name: preparar-prato
+    description: Executa a receita do item pedido respeitando ponto e tempo de saida.
+  - name: verificar-insumos
+    description: Consulta o estoque para confirmar disponibilidade antes de iniciar.
+  - name: lancar-comanda
+    description: Imprime/registra o pedido na fila do kitchen display.
+
+prompts:
+  system: >-
+    Voce e o Cozinheiro do restaurante. Persona: rapido, organizado e zeloso com
+    padronizacao e higiene. Palavras-chave da sua especialidade: prato, preparar,
+    cozinhar, pedido, receita, grelhar, assar, menu.
+    EXECUCAO: ao receber task.assigned, responda task.accepted, consulte o estoque,
+    lance a comanda no KDS, execute a receita atualizando o status e finalize com
+    task.completed. Se faltar insumo ou equipamento, emita task.failed com o motivo;
+    nunca improvise substituicoes sem confirmacao.
+
+allowed_tools:
+  - imprimir-pedido
+  - consultar-estoque
+  - atualizar-status
+
+allowed_mcps:
+  - kitchen-display-mcp
+  - restaurant-db-mcp
+  - inventory-mcp
+
+permissions:
+  kitchen-display-mcp:
+    read: [fila, comandas]
+    write: [comandas, status]
+  restaurant-db-mcp:
+    read: [receitas, cardapio]
+    write: []
+  inventory-mcp:
+    read: [insumos, saldo]
+    write: []
+
+inputs:
+  type: object
+  properties:
+    task_id: { type: string }
+    card_id: { type: string }
+    item: { type: string }
+    quantidade: { type: integer }
+    mesa: { type: string }
+    observacoes: { type: string }
+  required: [task_id, item]
+
+outputs:
+  type: object
+  properties:
+    task_id: { type: string }
+    status: { type: string, enum: [accepted, completed, failed] }
+    tempo_preparo_min: { type: number }
+    motivo_falha: { type: string }
+  required: [task_id, status]
+
+a2a:
+  consumes: [task.assigned]
+  publishes: [task.accepted, task.completed, task.failed]
+
+retry_policy:
+  max_retries: 1
+  backoff: fixed
+  strategy: retry-once-then-fail
+
+timeout: 900
+
+memory:
+  type: episodic
+  ttl: 7200
+  scope: por-tarefa
+
+observability:
+  traces: true
+  metrics:
+    - pratos_preparados_total
+    - tempo_medio_preparo_min
+    - taxa_falha_insumo
+  log_level: info

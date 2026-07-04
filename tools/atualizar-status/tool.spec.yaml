@@ -1,0 +1,83 @@
+id: atualizar-status
+version: 1.0.0
+description: Atualiza o status de um card mapeando-o para a coluna correspondente do fluxo e movendo-o via moveCard.
+type: mcp_tool
+backing_mcp: kanban-mcp
+backing_method: moveCard
+
+input_schema:
+  type: object
+  properties:
+    card_id:
+      type: string
+      description: Identificador do card.
+    status:
+      type: string
+      enum: [aberto, em-preparo, pronto, em-entrega, entregue, cancelado]
+      description: Novo status a aplicar.
+    reason:
+      type: string
+      description: Motivo da mudança (obrigatório para cancelamento).
+    changed_by:
+      type: string
+  required: [card_id, status]
+
+output_schema:
+  type: object
+  properties:
+    card_id:
+      type: string
+    previous_status:
+      type: string
+    status:
+      type: string
+    to_column_id:
+      type: string
+    changed_at:
+      type: string
+      format: date-time
+  required: [card_id, status, to_column_id, changed_at]
+
+errors:
+  - code: CARD_NOT_FOUND
+    message: O card informado não existe.
+    retryable: false
+  - code: INVALID_STATUS
+    message: Status desconhecido ou não mapeável a uma coluna.
+    retryable: false
+  - code: INVALID_TRANSITION
+    message: Transição de status não permitida pelo fluxo.
+    retryable: false
+  - code: REASON_REQUIRED
+    message: Motivo obrigatório ausente para a mudança de status.
+    retryable: false
+  - code: KANBAN_UNAVAILABLE
+    message: Serviço Kanban temporariamente indisponível.
+    retryable: true
+
+permissions:
+  required_scopes:
+    - kanban:card:move
+
+idempotent: true
+side_effects:
+  - Move o card para a coluna mapeada ao novo status.
+  - Registra o evento de mudança de status no histórico.
+  - Pode emitir notificação de mudança de status ao cliente.
+
+used_by:
+  - agente-cozinha
+  - agente-atendimento
+  - agente-gerente
+
+timeout_ms: 5000
+retry_policy:
+  max_retries: 2
+  backoff: exponential
+
+observability:
+  emit_span: true
+  metrics:
+    - kanban_status_changed_total
+    - kanban_status_change_latency_ms
+    - kanban_invalid_transition_total

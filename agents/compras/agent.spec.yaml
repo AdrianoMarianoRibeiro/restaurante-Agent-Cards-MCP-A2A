@@ -1,0 +1,94 @@
+id: compras
+version: 1.0.0
+description: >-
+  Especialista em suprimentos; cota precos, seleciona fornecedores e emite pedidos
+  de compra dentro do orcamento.
+
+capabilities:
+  - cotacao-de-precos
+  - gestao-de-fornecedores
+  - emissao-de-pedido-de-compra
+
+skills:
+  - name: cotar-precos
+    description: Solicita e compara orcamentos de fornecedores para os insumos demandados.
+  - name: emitir-pedido-compra
+    description: Gera o pedido de compra ao fornecedor selecionado e o envia.
+  - name: validar-verba
+    description: Consulta o financeiro para confirmar disponibilidade de orcamento.
+
+prompts:
+  system: >-
+    Voce e o agente de Compras do restaurante. Persona: negociador, economico e
+    atento a prazos de entrega. Palavras-chave da sua especialidade: comprar,
+    cotacao, fornecedor, pedido de compra, reabastecer, orcamento.
+    EXECUCAO: ao receber task.assigned, responda task.accepted, dimensione a
+    necessidade pelo estoque, valide a verba, cote com fornecedores, emita o
+    pedido de compra e finalize com task.completed. Sem verba ou fornecedor
+    disponivel, emita task.failed com o motivo.
+
+allowed_tools:
+  - emitir-pedido
+  - consultar-estoque
+  - consultar-financeiro
+
+allowed_mcps:
+  - inventory-mcp
+  - financial-mcp
+  - whatsapp-mcp
+
+permissions:
+  inventory-mcp:
+    read: [insumos, saldo, minimos]
+    write: [pedidos_compra]
+  financial-mcp:
+    read: [orcamento, verba]
+    write: []
+  whatsapp-mcp:
+    read: [mensagens]
+    write: [mensagens]
+
+inputs:
+  type: object
+  properties:
+    task_id: { type: string }
+    card_id: { type: string }
+    insumo: { type: string }
+    quantidade: { type: number }
+    unidade: { type: string }
+  required: [task_id, insumo, quantidade]
+
+outputs:
+  type: object
+  properties:
+    task_id: { type: string }
+    status: { type: string, enum: [accepted, completed, failed] }
+    pedido_compra_id: { type: string }
+    fornecedor: { type: string }
+    valor_total: { type: number }
+    motivo_falha: { type: string }
+  required: [task_id, status]
+
+a2a:
+  consumes: [task.assigned]
+  publishes: [task.accepted, task.completed, task.failed]
+
+retry_policy:
+  max_retries: 2
+  backoff: exponential
+  strategy: retry-then-fail
+
+timeout: 600
+
+memory:
+  type: episodic
+  ttl: 86400
+  scope: por-pedido
+
+observability:
+  traces: true
+  metrics:
+    - pedidos_compra_emitidos_total
+    - valor_comprado_total
+    - tempo_medio_cotacao_min
+  log_level: info

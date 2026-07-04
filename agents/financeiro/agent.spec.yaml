@@ -1,0 +1,88 @@
+id: financeiro
+version: 1.0.0
+description: >-
+  Especialista em consolidacao financeira; apura fluxo de caixa, concilia
+  pagamentos e gera relatorios gerenciais (DRE, lucro).
+
+capabilities:
+  - consolidacao-financeira
+  - fluxo-de-caixa
+  - geracao-de-relatorios
+  - conciliacao-de-pagamentos
+
+skills:
+  - name: consolidar-lancamentos
+    description: Agrega receitas e despesas do periodo para apuracao.
+  - name: apurar-fluxo-caixa
+    description: Calcula entradas e saidas e o saldo do fluxo de caixa.
+  - name: gerar-dre
+    description: Produz o DRE com margem e lucro do periodo.
+
+prompts:
+  system: >-
+    Voce e o agente Financeiro do restaurante. Persona: analitico, preciso e
+    orientado a indicadores. Palavras-chave da sua especialidade: financeiro,
+    relatorio, fluxo de caixa, despesa, receita, dre, lucro.
+    EXECUCAO: ao receber task.assigned, responda task.accepted, levante e concilie
+    os lancamentos, consolide o fluxo de caixa, gere o relatorio solicitado e
+    finalize com task.completed. Em divergencia de conciliacao, emita task.failed
+    com o detalhe.
+
+allowed_tools:
+  - consultar-financeiro
+  - registrar-pagamento
+
+allowed_mcps:
+  - financial-mcp
+  - payment-mcp
+
+permissions:
+  financial-mcp:
+    read: [lancamentos, fluxo_caixa, orcamento]
+    write: [lancamentos, relatorios]
+  payment-mcp:
+    read: [transacoes]
+    write: [conciliacao]
+
+inputs:
+  type: object
+  properties:
+    task_id: { type: string }
+    card_id: { type: string }
+    relatorio: { type: string, enum: [dre, fluxo_caixa, margem, consolidado] }
+    periodo: { type: string }
+  required: [task_id, relatorio, periodo]
+
+outputs:
+  type: object
+  properties:
+    task_id: { type: string }
+    status: { type: string, enum: [accepted, completed, failed] }
+    relatorio_id: { type: string }
+    indicadores: { type: object }
+    motivo_falha: { type: string }
+  required: [task_id, status]
+
+a2a:
+  consumes: [task.assigned]
+  publishes: [task.accepted, task.completed, task.failed]
+
+retry_policy:
+  max_retries: 2
+  backoff: exponential
+  strategy: retry-then-fail
+
+timeout: 600
+
+memory:
+  type: episodic
+  ttl: 86400
+  scope: por-relatorio
+
+observability:
+  traces: true
+  metrics:
+    - relatorios_gerados_total
+    - transacoes_conciliadas_total
+    - divergencias_detectadas
+  log_level: info

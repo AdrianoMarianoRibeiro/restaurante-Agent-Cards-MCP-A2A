@@ -1,0 +1,101 @@
+$schema: "https://json-schema.org/draft/2020-12/schema"
+title: A2A Payload Schemas — Sistema Multiagente do Restaurante
+protocol: "a2a/1.0"
+description: >
+  Definições JSON Schema dos payloads de cada tipo de mensagem A2A.
+  O envelope que carrega estes payloads está descrito em a2a.spec.yaml.
+
+$defs:
+
+  Priority:
+    type: string
+    enum: [low, normal, high, urgent]
+
+  Classification:
+    type: object
+    additionalProperties: true
+    properties:
+      categoria:    { type: string, description: "ex.: pedido, estoque, limpeza, financeiro, rh" }
+      subcategoria: { type: string }
+      canal:        { type: string, enum: [salao, delivery, balcao, interno] }
+    required: [categoria]
+
+  # ---------------------------------------------------------------------------
+  TaskAssignedPayload:
+    type: object
+    description: "coordenador -> especialista"
+    additionalProperties: false
+    properties:
+      task:            { type: string, minLength: 1, description: "descrição da tarefa" }
+      card_id:         { type: string }
+      priority:        { $ref: "#/$defs/Priority" }
+      classification:  { $ref: "#/$defs/Classification" }
+      context:
+        type: object
+        description: "dados do domínio (mesa, itens, valores, endereço etc.)"
+        additionalProperties: true
+        properties:
+          mesa:     { type: integer }
+          itens:
+            type: array
+            items:
+              type: object
+              properties:
+                nome:  { type: string }
+                qtd:   { type: integer, minimum: 1 }
+                preco: { type: number, minimum: 0, description: "BRL" }
+              required: [nome, qtd]
+          endereco: { type: string }
+          insumo:   { type: string }
+      deadline:        { type: string, format: date-time }
+      expected_result: { type: string }
+    required: [task, card_id, priority, classification]
+
+  # ---------------------------------------------------------------------------
+  TaskAcceptedPayload:
+    type: object
+    description: "especialista -> coordenador"
+    additionalProperties: false
+    properties:
+      card_id:     { type: string }
+      accepted_by: { type: string, description: "papel do especialista" }
+      eta_ms:      { type: integer, minimum: 0, description: "estimativa de conclusão em ms" }
+      note:        { type: string }
+    required: [card_id, accepted_by, eta_ms]
+
+  # ---------------------------------------------------------------------------
+  TaskCompletedPayload:
+    type: object
+    description: "especialista -> coordenador"
+    additionalProperties: false
+    properties:
+      card_id:      { type: string }
+      completed_by: { type: string }
+      duration_ms:  { type: integer, minimum: 0 }
+      result:
+        type: object
+        description: "dados do resultado (valores em BRL, forma de pagamento etc.)"
+        additionalProperties: true
+        properties:
+          valor:            { type: number, minimum: 0, description: "BRL" }
+          forma_pagamento:  { type: string, enum: [pix, cartao_credito, cartao_debito, dinheiro] }
+          observacao:       { type: string }
+      artifacts:
+        type: array
+        description: "referências geradas (comanda, nota, comprovante)"
+        items: { type: string }
+    required: [card_id, completed_by, duration_ms, result]
+
+  # ---------------------------------------------------------------------------
+  TaskFailedPayload:
+    type: object
+    description: "especialista -> coordenador"
+    additionalProperties: false
+    properties:
+      card_id:       { type: string }
+      failed_by:     { type: string }
+      error_code:    { type: string, description: "ex.: OUT_OF_STOCK, PAYMENT_DECLINED, TIMEOUT" }
+      error_message: { type: string }
+      transient:     { type: boolean, description: "true => elegível a retry" }
+      attempt:       { type: integer, minimum: 0 }
+    required: [card_id, failed_by, error_code, transient]

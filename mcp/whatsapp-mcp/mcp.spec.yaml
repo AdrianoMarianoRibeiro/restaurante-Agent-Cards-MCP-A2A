@@ -1,0 +1,79 @@
+id: whatsapp-mcp
+version: 1.0.0
+protocol: "mcp/1.0"
+description: Integracao com WhatsApp Business para mensagens livres e templates.
+transport: http+sse
+
+resources:
+  - uri: wa://conversations
+    name: Conversas
+    description: Historico de conversas por cliente.
+    schema_ref: Conversation
+  - uri: wa://templates
+    name: Templates
+    description: Modelos de mensagem aprovados pela Meta.
+    schema_ref: Template
+
+methods:
+  - name: sendMessage
+    description: Envia uma mensagem de texto livre dentro da janela de 24h.
+    params:
+      type: object
+      required: [to, text]
+      properties:
+        to: { type: string, description: "telefone E.164" }
+        text: { type: string, maxLength: 4096 }
+    returns: { $ref: MessageResult }
+  - name: sendTemplate
+    description: Envia mensagem baseada em template aprovado.
+    params:
+      type: object
+      required: [to, templateName]
+      properties:
+        to: { type: string }
+        templateName: { type: string }
+        params: { type: array, items: { type: string } }
+    returns: { $ref: MessageResult }
+
+schemas:
+  Conversation:
+    id: string
+    telefone: string
+    clienteId: string
+    ultimaMensagemEm: string
+    janelaAberta: boolean
+  Template:
+    nome: string
+    idioma: string
+    categoria: string
+    placeholders: integer
+  MessageResult:
+    id: string
+    to: string
+    status: string
+    enviadoEm: string
+
+authentication:
+  type: oauth2
+  scopes: [whatsapp:send, whatsapp:templates, whatsapp:read]
+
+permissions:
+  agente-atendimento: [sendMessage, sendTemplate]
+  agente-marketing: [sendTemplate]
+  agente-gerente: [sendMessage, sendTemplate]
+
+events:
+  emits: [whatsapp.message_sent, whatsapp.message_failed, whatsapp.message_received]
+  consumes: [order.ready, reservation.confirmed]
+
+examples:
+  - method: sendMessage
+    request: { to: "+5511998877665", text: "Seu pedido esta pronto para retirada!" }
+    response: { id: wam-001, to: "+5511998877665", status: enviado }
+  - method: sendTemplate
+    request: { to: "+5511998877665", templateName: confirmacao_reserva, params: ["Joao", "03/07 as 20h", "mesa 05"] }
+    response: { id: wam-002, to: "+5511998877665", status: entregue }
+
+observability:
+  metrics: [messages_sent_total, templates_sent_total, message_delivery_failures_total]
+  log_level: info

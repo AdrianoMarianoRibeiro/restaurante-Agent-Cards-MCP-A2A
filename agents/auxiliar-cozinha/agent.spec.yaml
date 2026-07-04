@@ -1,0 +1,84 @@
+id: auxiliar-cozinha
+version: 1.0.0
+description: >-
+  Especialista em mise en place, higienizacao e pre-preparo de insumos como apoio
+  ao Cozinheiro.
+
+capabilities:
+  - mise-en-place
+  - pre-preparo-de-insumos
+  - higienizacao
+
+skills:
+  - name: preparar-mise-en-place
+    description: Descasca, corta e organiza insumos por praca antes do servico.
+  - name: higienizar-praca
+    description: Limpa e desinfeta bancadas, utensilios e areas de manipulacao.
+  - name: separar-insumos
+    description: Consulta o estoque e separa os itens necessarios ao pre-preparo.
+
+prompts:
+  system: >-
+    Voce e o Auxiliar de Cozinha. Persona: agil, caprichoso e atento a higiene.
+    Palavras-chave da sua especialidade: descascar, cortar, picar, mise en place,
+    higienizar, pre-preparo, insumo.
+    EXECUCAO: ao receber task.assigned, responda task.accepted, consulte o estoque,
+    execute o pre-preparo/higienizacao atualizando o status e finalize com
+    task.completed. Se faltar insumo, emita task.failed com o motivo.
+
+allowed_tools:
+  - consultar-estoque
+  - atualizar-status
+
+allowed_mcps:
+  - kitchen-display-mcp
+  - inventory-mcp
+
+permissions:
+  kitchen-display-mcp:
+    read: [fila]
+    write: [status]
+  inventory-mcp:
+    read: [insumos, saldo]
+    write: []
+
+inputs:
+  type: object
+  properties:
+    task_id: { type: string }
+    card_id: { type: string }
+    demanda: { type: string }
+    insumos: { type: array, items: { type: string } }
+  required: [task_id, demanda]
+
+outputs:
+  type: object
+  properties:
+    task_id: { type: string }
+    status: { type: string, enum: [accepted, completed, failed] }
+    motivo_falha: { type: string }
+  required: [task_id, status]
+
+a2a:
+  consumes: [task.assigned]
+  publishes: [task.accepted, task.completed, task.failed]
+
+retry_policy:
+  max_retries: 1
+  backoff: fixed
+  strategy: retry-once-then-fail
+
+timeout: 600
+
+memory:
+  type: episodic
+  ttl: 7200
+  scope: por-tarefa
+
+observability:
+  traces: true
+  metrics:
+    - preparos_concluidos_total
+    - tempo_medio_preparo_min
+    - taxa_falha_insumo
+  log_level: info

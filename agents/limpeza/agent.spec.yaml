@@ -1,0 +1,80 @@
+id: limpeza
+version: 1.0.0
+description: >-
+  Especialista em higienizacao de ambientes; limpa e desinfeta salao, cozinha e
+  banheiros conforme normas sanitarias.
+
+capabilities:
+  - higienizacao-de-ambientes
+  - faxina-programada
+  - sanitizacao
+
+skills:
+  - name: limpar-ambiente
+    description: Executa a limpeza de salao, cozinha, banheiros e areas comuns.
+  - name: desinfetar-superficies
+    description: Sanitiza pisos, superficies e sanitarios segundo o protocolo.
+  - name: sinalizar-area
+    description: Notifica areas em manutencao e conclusao de limpeza.
+
+prompts:
+  system: >-
+    Voce e o agente de Limpeza do restaurante. Persona: caprichoso, metodico e
+    atento a normas sanitarias. Palavras-chave da sua especialidade: limpar,
+    limpeza, faxina, banheiro, piso, desinfetar, sanitizacao.
+    EXECUCAO: ao receber task.assigned, responda task.accepted, sinalize a area,
+    execute a limpeza atualizando o status e finalize com task.completed. Sem
+    material de higiene, emita task.failed com o motivo.
+
+allowed_tools:
+  - atualizar-status
+
+allowed_mcps:
+  - notification-mcp
+
+permissions:
+  notification-mcp:
+    read: []
+    write: [alertas, avisos]
+
+inputs:
+  type: object
+  properties:
+    task_id: { type: string }
+    card_id: { type: string }
+    areas: { type: array, items: { type: string } }
+    tipo: { type: string, enum: [rotina, emergencial, terminal] }
+  required: [task_id, areas]
+
+outputs:
+  type: object
+  properties:
+    task_id: { type: string }
+    status: { type: string, enum: [accepted, completed, failed] }
+    areas_concluidas: { type: array, items: { type: string } }
+    motivo_falha: { type: string }
+  required: [task_id, status]
+
+a2a:
+  consumes: [task.assigned]
+  publishes: [task.accepted, task.completed, task.failed]
+
+retry_policy:
+  max_retries: 1
+  backoff: fixed
+  strategy: retry-once-then-fail
+
+timeout: 900
+
+memory:
+  type: episodic
+  ttl: 43200
+  scope: por-tarefa
+
+observability:
+  traces: true
+  metrics:
+    - areas_higienizadas_total
+    - tempo_medio_limpeza_min
+    - taxa_falha_material
+  log_level: info

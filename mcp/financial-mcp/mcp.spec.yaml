@@ -1,0 +1,100 @@
+id: financial-mcp
+version: 1.0.0
+protocol: "mcp/1.0"
+description: Contabilidade operacional - lancamentos, relatorios e fechamento de caixa.
+transport: stdio
+
+resources:
+  - uri: fin://entries
+    name: Lancamentos
+    description: Lancamentos de debito e credito.
+    schema_ref: Entry
+  - uri: fin://reports
+    name: Relatorios
+    description: Relatorios financeiros consolidados.
+    schema_ref: Report
+  - uri: fin://cashier_sessions
+    name: Sessoes de caixa
+    description: Aberturas e fechamentos de caixa.
+    schema_ref: CashierSession
+
+methods:
+  - name: postEntry
+    description: Registra um lancamento financeiro (receita ou despesa).
+    params:
+      type: object
+      required: [tipo, categoria, valor, sessionId]
+      properties:
+        tipo: { type: string, enum: [receita, despesa] }
+        categoria: { type: string }
+        valor: { type: number, minimum: 0 }
+        orderId: { type: string }
+        sessionId: { type: string }
+    returns: { $ref: Entry }
+  - name: getReport
+    description: Gera um relatorio consolidado por periodo.
+    params:
+      type: object
+      required: [tipo, from, to]
+      properties:
+        tipo: { type: string, enum: [diario, mensal, dre] }
+        from: { type: string, format: date }
+        to: { type: string, format: date }
+    returns: { $ref: Report }
+  - name: closeCashier
+    description: Fecha uma sessao de caixa conferindo saldo esperado x apurado.
+    params:
+      type: object
+      required: [sessionId]
+      properties:
+        sessionId: { type: string }
+    returns: { $ref: CashierSession }
+
+schemas:
+  Entry:
+    id: string
+    tipo: string
+    categoria: string
+    valor: number
+    orderId: string
+    sessionId: string
+    criadoEm: string
+  Report:
+    tipo: string
+    periodo: string
+    totalReceitas: number
+    totalDespesas: number
+    saldo: number
+  CashierSession:
+    id: string
+    operador: string
+    abertura: number
+    apurado: number
+    esperado: number
+    diferenca: number
+    status: string
+
+authentication:
+  type: oauth2
+  scopes: [finance:post, finance:report, finance:cashier]
+
+permissions:
+  agente-caixa: [postEntry, closeCashier]
+  agente-gerente: [postEntry, getReport, closeCashier]
+  agente-contabil: [getReport]
+
+events:
+  emits: [finance.entry_posted, finance.cashier_closed, finance.report_generated]
+  consumes: [payment.completed, payment.refunded, inventory.restocked]
+
+examples:
+  - method: postEntry
+    request: { tipo: receita, categoria: vendas, valor: 179.80, orderId: o-9001, sessionId: cs-01 }
+    response: { id: en-1200, tipo: receita, valor: 179.80, sessionId: cs-01 }
+  - method: closeCashier
+    request: { sessionId: cs-01 }
+    response: { id: cs-01, operador: Maria, abertura: 200.00, apurado: 1850.30, esperado: 1850.30, diferenca: 0.00, status: fechada }
+
+observability:
+  metrics: [entries_posted_total, cashier_sessions_closed_total, cashier_difference_brl, revenue_brl_sum]
+  log_level: warn

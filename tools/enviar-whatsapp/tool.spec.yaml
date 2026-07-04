@@ -1,0 +1,91 @@
+id: enviar-whatsapp
+version: 1.0.0
+description: Envia uma mensagem ao cliente via WhatsApp (texto ou template aprovado) para confirmações e atualizações de pedido.
+type: mcp_tool
+backing_mcp: whatsapp-mcp
+backing_method: sendMessage
+
+input_schema:
+  type: object
+  properties:
+    to:
+      type: string
+      pattern: "^\\+[1-9][0-9]{7,14}$"
+      description: Número do destinatário no formato E.164.
+    type:
+      type: string
+      enum: [text, template]
+      default: text
+    text:
+      type: string
+      maxLength: 4096
+      description: Conteúdo quando type=text.
+    template_name:
+      type: string
+      description: Nome do template aprovado quando type=template.
+    template_params:
+      type: array
+      items:
+        type: string
+    order_ref:
+      type: string
+    idempotency_key:
+      type: string
+  required: [to]
+
+output_schema:
+  type: object
+  properties:
+    message_id:
+      type: string
+    to:
+      type: string
+    status:
+      type: string
+      enum: [enfileirada, enviada, falha]
+    sent_at:
+      type: string
+      format: date-time
+  required: [message_id, status]
+
+errors:
+  - code: INVALID_PHONE
+    message: Número de destino inválido.
+    retryable: false
+  - code: TEMPLATE_NOT_APPROVED
+    message: Template inexistente ou não aprovado.
+    retryable: false
+  - code: WINDOW_EXPIRED
+    message: Janela de sessão de 24h expirada, exige uso de template.
+    retryable: false
+  - code: RATE_LIMITED
+    message: Limite de envio atingido.
+    retryable: true
+  - code: WHATSAPP_UNAVAILABLE
+    message: Provedor de WhatsApp temporariamente indisponível.
+    retryable: true
+
+permissions:
+  required_scopes:
+    - whatsapp:message:send
+
+idempotent: true
+side_effects:
+  - Envia mensagem externa ao cliente via provedor de WhatsApp.
+  - Registra a mensagem no histórico de conversa.
+
+used_by:
+  - agente-atendimento
+  - agente-gerente
+
+timeout_ms: 8000
+retry_policy:
+  max_retries: 3
+  backoff: exponential
+
+observability:
+  emit_span: true
+  metrics:
+    - whatsapp_messages_sent_total
+    - whatsapp_send_latency_ms
+    - whatsapp_rate_limited_total

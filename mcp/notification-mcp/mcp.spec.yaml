@@ -1,0 +1,83 @@
+id: notification-mcp
+version: 1.0.0
+protocol: "mcp/1.0"
+description: Entrega de notificacoes a canais internos e assinantes do restaurante.
+transport: http+sse
+
+resources:
+  - uri: notif://channels
+    name: Canais
+    description: Canais de entrega (salao, cozinha, gerencia, push).
+    schema_ref: Channel
+  - uri: notif://subscriptions
+    name: Assinaturas
+    description: Vinculo entre assinantes e canais.
+    schema_ref: Subscription
+
+methods:
+  - name: notify
+    description: Envia uma notificacao a um canal especifico.
+    params:
+      type: object
+      required: [channel, message]
+      properties:
+        channel: { type: string }
+        message: { $ref: Message }
+    returns: { $ref: Delivery }
+  - name: broadcast
+    description: Envia a mesma mensagem para multiplos canais.
+    params:
+      type: object
+      required: [channels, message]
+      properties:
+        channels: { type: array, items: { type: string } }
+        message: { $ref: Message }
+    returns: { type: array, items: { $ref: Delivery } }
+
+schemas:
+  Message:
+    titulo: string
+    corpo: string
+    nivel: string
+    metadata: object
+  Channel:
+    id: string
+    nome: string
+    tipo: string
+    ativo: boolean
+  Subscription:
+    id: string
+    channelId: string
+    assinante: string
+    criadoEm: string
+  Delivery:
+    id: string
+    channelId: string
+    status: string
+    enviadoEm: string
+
+authentication:
+  type: api_key
+  scopes: [notifications:publish, channels:read]
+
+permissions:
+  agente-atendimento: [notify]
+  agente-cozinha: [notify]
+  agente-gerente: [notify, broadcast]
+  agente-orquestrador: [notify, broadcast]
+
+events:
+  emits: [notification.delivered, notification.failed]
+  consumes: [order.created, payment.completed, inventory.low_stock]
+
+examples:
+  - method: notify
+    request: { channel: cozinha, message: { titulo: "Novo pedido", corpo: "Mesa 05 - 2 itens", nivel: info } }
+    response: { id: d-77, channelId: cozinha, status: enviado }
+  - method: broadcast
+    request: { channels: [salao, gerencia], message: { titulo: "Estoque baixo", corpo: "Picanha abaixo de 2 kg", nivel: aviso } }
+    response: [ { id: d-78, channelId: salao, status: enviado }, { id: d-79, channelId: gerencia, status: enviado } ]
+
+observability:
+  metrics: [notifications_sent_total, notifications_failed_total, broadcast_fanout_size]
+  log_level: info

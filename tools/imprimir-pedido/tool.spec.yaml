@@ -1,0 +1,96 @@
+id: imprimir-pedido
+version: 1.0.0
+description: Envia um ticket de pedido para o display/impressora da cozinha (KDS), disparando a produção dos itens.
+type: mcp_tool
+backing_mcp: kitchen-display-mcp
+backing_method: pushTicket
+
+input_schema:
+  type: object
+  properties:
+    order_id:
+      type: string
+      description: Identificador do pedido a ser produzido.
+    station:
+      type: string
+      enum: [chapa, forno, bar, montagem]
+      description: Estação de destino. Ausente aplica roteamento automático.
+    items:
+      type: array
+      minItems: 1
+      items:
+        type: object
+        properties:
+          name:
+            type: string
+          qty:
+            type: number
+            minimum: 1
+          notes:
+            type: string
+        required: [name, qty]
+    priority:
+      type: string
+      enum: [normal, alta]
+      default: normal
+    order_number:
+      type: integer
+    idempotency_key:
+      type: string
+  required: [order_id, items]
+
+output_schema:
+  type: object
+  properties:
+    ticket_id:
+      type: string
+    order_id:
+      type: string
+    station:
+      type: string
+    status:
+      type: string
+      enum: [impresso, enfileirado, falha]
+    printed_at:
+      type: string
+      format: date-time
+  required: [ticket_id, order_id, status]
+
+errors:
+  - code: ORDER_NOT_FOUND
+    message: Pedido inexistente.
+    retryable: false
+  - code: STATION_OFFLINE
+    message: Estação ou impressora offline.
+    retryable: true
+  - code: EMPTY_TICKET
+    message: Nenhum item informado para impressão.
+    retryable: false
+  - code: KDS_UNAVAILABLE
+    message: Serviço de KDS temporariamente indisponível.
+    retryable: true
+
+permissions:
+  required_scopes:
+    - kds:ticket:push
+
+idempotent: true
+side_effects:
+  - Imprime/exibe um ticket físico ou digital na cozinha.
+  - Inicia o rastreamento de tempo de produção.
+
+used_by:
+  - agente-cozinha
+  - agente-atendimento
+
+timeout_ms: 6000
+retry_policy:
+  max_retries: 3
+  backoff: exponential
+
+observability:
+  emit_span: true
+  metrics:
+    - kds_tickets_pushed_total
+    - kds_push_latency_ms
+    - kds_station_offline_total

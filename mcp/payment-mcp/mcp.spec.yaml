@@ -1,0 +1,85 @@
+id: payment-mcp
+version: 1.0.0
+protocol: "mcp/1.0"
+description: Processamento de cobrancas, estornos e consulta de saldo em BRL.
+transport: http+sse
+
+resources:
+  - uri: pay://transactions
+    name: Transacoes
+    description: Cobrancas e estornos processados.
+    schema_ref: Transaction
+  - uri: pay://receipts
+    name: Recibos
+    description: Comprovantes emitidos por transacao.
+    schema_ref: Receipt
+
+methods:
+  - name: charge
+    description: Efetua uma cobranca em BRL.
+    params:
+      type: object
+      required: [orderId, valor, metodo]
+      properties:
+        orderId: { type: string }
+        valor: { type: number, minimum: 0 }
+        metodo: { type: string, enum: [pix, credito, debito, dinheiro] }
+    returns: { $ref: Transaction }
+  - name: refund
+    description: Estorna total ou parcialmente uma transacao.
+    params:
+      type: object
+      required: [transactionId]
+      properties:
+        transactionId: { type: string }
+        valor: { type: number, minimum: 0 }
+    returns: { $ref: Transaction }
+  - name: getBalance
+    description: Retorna o saldo consolidado do estabelecimento.
+    params:
+      type: object
+      properties: {}
+    returns: { $ref: Balance }
+
+schemas:
+  Transaction:
+    id: string
+    orderId: string
+    valor: number
+    metodo: string
+    status: string
+    criadoEm: string
+  Receipt:
+    id: string
+    transactionId: string
+    url: string
+    emitidoEm: string
+  Balance:
+    disponivel: number
+    pendente: number
+    moeda: string
+
+authentication:
+  type: oauth2
+  scopes: [payments:charge, payments:refund, payments:read]
+
+permissions:
+  agente-caixa: [charge, refund, getBalance]
+  agente-gerente: [charge, refund, getBalance]
+  agente-atendimento: [getBalance]
+
+events:
+  emits: [payment.completed, payment.refunded, payment.failed]
+  consumes: [order.updated]
+
+examples:
+  - method: charge
+    request: { orderId: o-9001, valor: 179.80, metodo: pix }
+    response: { id: tx-321, orderId: o-9001, valor: 179.80, metodo: pix, status: aprovada }
+  - method: refund
+    request: { transactionId: tx-321, valor: 89.90 }
+    response: { id: tx-321, status: estornada, valor: 89.90 }
+
+observability:
+  metrics: [charges_total, refunds_total, charge_amount_brl_sum, gateway_latency_ms]
+  log_level: warn

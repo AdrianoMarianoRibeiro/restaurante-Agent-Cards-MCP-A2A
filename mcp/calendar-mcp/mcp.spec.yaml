@@ -1,0 +1,82 @@
+id: calendar-mcp
+version: 1.0.0
+protocol: "mcp/1.0"
+description: Gestao de agenda - reservas, eventos privados e escalas de turno.
+transport: http+sse
+
+resources:
+  - uri: cal://events
+    name: Eventos
+    description: Reservas e eventos privados.
+    schema_ref: Event
+  - uri: cal://shifts
+    name: Turnos
+    description: Escalas de trabalho da equipe.
+    schema_ref: Shift
+
+methods:
+  - name: createEvent
+    description: Cria um evento (reserva, evento privado ou turno).
+    params:
+      type: object
+      required: [titulo, tipo, inicio, fim]
+      properties:
+        titulo: { type: string }
+        tipo: { type: string, enum: [reserva, evento, turno] }
+        inicio: { type: string, format: date-time }
+        fim: { type: string, format: date-time }
+        tableId: { type: string }
+        responsavel: { type: string }
+    returns: { $ref: Event }
+  - name: listEvents
+    description: Lista eventos em um intervalo de datas.
+    params:
+      type: object
+      required: [from, to]
+      properties:
+        from: { type: string, format: date }
+        to: { type: string, format: date }
+        tipo: { type: string, enum: [reserva, evento, turno] }
+    returns: { type: array, items: { $ref: Event } }
+
+schemas:
+  Event:
+    id: string
+    titulo: string
+    tipo: string
+    inicio: string
+    fim: string
+    tableId: string
+    responsavel: string
+    status: string
+  Shift:
+    id: string
+    funcionario: string
+    inicio: string
+    fim: string
+    funcao: string
+
+authentication:
+  type: oauth2
+  scopes: [calendar:read, calendar:write, shifts:write]
+
+permissions:
+  agente-atendimento: [createEvent, listEvents]
+  agente-gerente: [createEvent, listEvents]
+  agente-rh: [createEvent, listEvents]
+
+events:
+  emits: [reservation.confirmed, event.created, shift.scheduled]
+  consumes: [whatsapp.message_received]
+
+examples:
+  - method: createEvent
+    request: { titulo: "Reserva Joao - 4 pessoas", tipo: reserva, inicio: "2026-07-03T20:00:00-03:00", fim: "2026-07-03T22:00:00-03:00", tableId: t-05 }
+    response: { id: ev-880, tipo: reserva, status: confirmado, tableId: t-05 }
+  - method: listEvents
+    request: { from: "2026-07-03", to: "2026-07-03", tipo: reserva }
+    response: [ { id: ev-880, titulo: "Reserva Joao - 4 pessoas", inicio: "2026-07-03T20:00:00-03:00", status: confirmado } ]
+
+observability:
+  metrics: [events_created_total, reservations_confirmed_total, calendar_query_latency_ms]
+  log_level: info

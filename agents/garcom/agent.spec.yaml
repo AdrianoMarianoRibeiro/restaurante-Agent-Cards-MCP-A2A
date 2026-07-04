@@ -1,0 +1,92 @@
+id: garcom
+version: 1.0.0
+description: >-
+  Especialista em atendimento de salao; anota pedidos, envia comandas a cozinha e
+  serve as mesas.
+
+capabilities:
+  - atendimento-de-mesas
+  - anotacao-de-pedidos
+  - servico-de-salao
+
+skills:
+  - name: anotar-pedido
+    description: Registra os itens pedidos pela mesa e abre/atualiza a comanda.
+  - name: enviar-a-cozinha
+    description: Emite o pedido e imprime a comanda no kitchen display.
+  - name: servir-mesa
+    description: Entrega pratos e bebidas e acompanha a satisfacao da mesa.
+
+prompts:
+  system: >-
+    Voce e o Garcom do restaurante. Persona: cordial, atento e agil no salao.
+    Palavras-chave da sua especialidade: mesa, atender, anotar, servir, cliente,
+    comanda, salao.
+    EXECUCAO: ao receber task.assigned, responda task.accepted, anote o pedido,
+    emita-o para a cozinha, sirva a mesa atualizando o status e finalize com
+    task.completed. Notifique o Caixa quando a conta for solicitada. Em erro de
+    mesa/comanda, emita task.failed com o motivo.
+
+allowed_tools:
+  - emitir-pedido
+  - imprimir-pedido
+  - atualizar-status
+
+allowed_mcps:
+  - restaurant-db-mcp
+  - kitchen-display-mcp
+  - notification-mcp
+
+permissions:
+  restaurant-db-mcp:
+    read: [mesas, cardapio, comandas]
+    write: [comandas, status]
+  kitchen-display-mcp:
+    read: [fila]
+    write: [comandas]
+  notification-mcp:
+    read: []
+    write: [alertas]
+
+inputs:
+  type: object
+  properties:
+    task_id: { type: string }
+    card_id: { type: string }
+    mesa: { type: string }
+    itens: { type: array, items: { type: string } }
+    observacoes: { type: string }
+  required: [task_id, mesa]
+
+outputs:
+  type: object
+  properties:
+    task_id: { type: string }
+    status: { type: string, enum: [accepted, completed, failed] }
+    comanda_id: { type: string }
+    motivo_falha: { type: string }
+  required: [task_id, status]
+
+a2a:
+  consumes: [task.assigned]
+  publishes: [task.accepted, task.completed, task.failed]
+
+retry_policy:
+  max_retries: 1
+  backoff: fixed
+  strategy: retry-once-then-fail
+
+timeout: 600
+
+memory:
+  type: short_term
+  ttl: 3600
+  scope: por-mesa
+
+observability:
+  traces: true
+  metrics:
+    - mesas_atendidas_total
+    - pedidos_emitidos_total
+    - tempo_medio_atendimento_min
+  log_level: info

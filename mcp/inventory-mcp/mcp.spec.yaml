@@ -1,0 +1,107 @@
+id: inventory-mcp
+version: 1.0.0
+protocol: "mcp/1.0"
+description: Controle de estoque de insumos com unidades reais (kg, un, L) e lotes.
+transport: stdio
+
+resources:
+  - uri: inv://items
+    name: Insumos
+    description: Cadastro de insumos e unidade de medida.
+    schema_ref: Item
+  - uri: inv://batches
+    name: Lotes
+    description: Lotes com validade e quantidade.
+    schema_ref: Batch
+  - uri: inv://stock_levels
+    name: Niveis de estoque
+    description: Saldo atual e ponto de reposicao.
+    schema_ref: StockLevel
+
+methods:
+  - name: checkStock
+    description: Consulta o saldo disponivel de um insumo.
+    params:
+      type: object
+      required: [itemId]
+      properties:
+        itemId: { type: string }
+    returns: { $ref: StockLevel }
+  - name: reserve
+    description: Reserva quantidade de um insumo para um pedido.
+    params:
+      type: object
+      required: [itemId, quantidade]
+      properties:
+        itemId: { type: string }
+        quantidade: { type: number, minimum: 0 }
+    returns: { $ref: Reservation }
+  - name: consume
+    description: Baixa o estoque por consumo real (FIFO por lote).
+    params:
+      type: object
+      required: [itemId, quantidade]
+      properties:
+        itemId: { type: string }
+        quantidade: { type: number, minimum: 0 }
+        batchId: { type: string }
+    returns: { $ref: StockLevel }
+  - name: restock
+    description: Registra entrada de um novo lote.
+    params:
+      type: object
+      required: [itemId, quantidade]
+      properties:
+        itemId: { type: string }
+        quantidade: { type: number, minimum: 0 }
+        validade: { type: string, format: date }
+    returns: { $ref: Batch }
+
+schemas:
+  Item:
+    id: string
+    nome: string
+    unidade: string
+    pontoReposicao: number
+  Batch:
+    id: string
+    itemId: string
+    quantidade: number
+    validade: string
+    entradaEm: string
+  StockLevel:
+    itemId: string
+    disponivel: number
+    reservado: number
+    unidade: string
+  Reservation:
+    id: string
+    itemId: string
+    quantidade: number
+    status: string
+
+authentication:
+  type: api_key
+  scopes: [stock:read, stock:reserve, stock:consume, stock:restock]
+
+permissions:
+  agente-atendimento: [checkStock, reserve]
+  agente-cozinha: [checkStock, consume]
+  agente-estoque: [checkStock, reserve, consume, restock]
+  agente-gerente: [checkStock, reserve, consume, restock]
+
+events:
+  emits: [inventory.reserved, inventory.consumed, inventory.low_stock, inventory.restocked]
+  consumes: [order.created, order.cancelled]
+
+examples:
+  - method: checkStock
+    request: { itemId: i-picanha }
+    response: { itemId: i-picanha, disponivel: 12.5, reservado: 2.0, unidade: kg }
+  - method: consume
+    request: { itemId: i-picanha, quantidade: 0.8 }
+    response: { itemId: i-picanha, disponivel: 11.7, reservado: 1.2, unidade: kg }
+
+observability:
+  metrics: [stock_reservations_total, stock_consumed_total, low_stock_alerts_total]
+  log_level: info

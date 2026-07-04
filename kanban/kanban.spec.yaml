@@ -1,0 +1,114 @@
+board:
+  name: "Kanban do Restaurante"
+  description: >
+    Especificação do quadro Kanban operado pelo coordenador. Cards representam
+    demandas do restaurante e trafegam pelas colunas conforme as tarefas A2A
+    delegadas aos agentes especialistas são executadas.
+  orchestrator: coordenador
+
+columns:
+  - id: backlog
+    name: "Backlog"
+    wip_limit: null
+    entry_criteria: "demanda registrada com title e description mínimos"
+    exit_criteria: "priorizada e pronta para classificação"
+
+  - id: todo
+    name: "A Fazer"
+    wip_limit: null
+    entry_criteria: "card validado (classification definida) e priorizado"
+    exit_criteria: "há capacidade em execution (< 5) para puxar"
+
+  - id: analysis
+    name: "Em Análise"
+    wip_limit: 3
+    entry_criteria: "puxado do backlog quando há capacidade (< 3)"
+    exit_criteria: "classificação e critérios validados -> card.validated"
+
+  - id: execution
+    name: "Em Execução"
+    wip_limit: 5
+    entry_criteria: "coordenador emitiu task.assigned ao(s) especialista(s)"
+    exit_criteria: "task.completed confirmado (ack) ou bloqueio -> waiting"
+
+  - id: waiting
+    name: "Aguardando"
+    wip_limit: null
+    entry_criteria: "bloqueio por dependência externa"
+    exit_criteria: "dependência resolvida -> retorna a execution ou avança a done"
+
+  - id: done
+    name: "Concluído"
+    wip_limit: null
+    entry_criteria: "resultado validado -> card.done"
+    exit_criteria: "estado terminal"
+
+  - id: cancelled
+    name: "Cancelado"
+    wip_limit: null
+    entry_criteria: "task.failed definitivo, DEAD_LETTER ou validação reprovada -> card.rejected"
+    exit_criteria: "estado terminal"
+
+card_schema:
+  id:          { type: string, required: true, description: "ex.: CARD-2026-000482" }
+  title:       { type: string, required: true }
+  description: { type: string, required: true }
+  priority:    { type: string, enum: [low, normal, high, urgent], required: true }
+  status:      { type: string, enum: [backlog, todo, analysis, execution, waiting, done, cancelled], required: true }
+  assignee:    { type: string, description: "papel do especialista responsável atual", required: false }
+  trace_id:    { type: string, required: true, description: "mesmo trace_id das mensagens A2A do fluxo" }
+  createdAt:   { type: string, format: date-time, required: true }
+  updatedAt:   { type: string, format: date-time, required: true }
+  classification:
+    type: object
+    required: true
+    properties:
+      categoria:    { type: string }
+      subcategoria: { type: string }
+      canal:        { type: string, enum: [salao, delivery, balcao, interno] }
+  result:
+    type: object
+    required: false
+    properties:
+      valor:           { type: number, description: "BRL" }
+      forma_pagamento: { type: string, enum: [pix, cartao_credito, cartao_debito, dinheiro] }
+      artifacts:       { type: array, items: { type: string } }
+      observacao:      { type: string }
+  history:
+    type: array
+    required: true
+    items: { $ref: "#/movement_record" }
+
+movement_record:
+  from:        { type: string, description: "coluna de origem" }
+  to:          { type: string, description: "coluna de destino" }
+  actor:       { type: string, description: "agente responsável pelo movimento (papel)" }
+  at:          { type: string, format: date-time, description: "horário" }
+  duration_ms: { type: integer, minimum: 0, description: "tempo na coluna de origem" }
+  reason:      { type: string, description: "motivo da transição" }
+  events:      { type: array, items: { type: string }, description: "eventos gerados na transição" }
+
+transition_rules:
+  # from -> to : quais papéis podem executar
+  - { from: backlog,   to: analysis,   allowed_by: [coordenador], guard: "analysis WIP < 3" }
+  - { from: analysis,  to: todo,        allowed_by: [coordenador], event: card.validated }
+  - { from: analysis,  to: cancelled,   allowed_by: [coordenador], event: card.rejected, reason: "validação reprovada" }
+  - { from: todo,      to: execution,   allowed_by: [coordenador], guard: "execution WIP < 5", event: task.assigned }
+  - { from: execution, to: waiting,     allowed_by: [coordenador], reason: "dependência externa" }
+  - { from: waiting,   to: execution,   allowed_by: [coordenador], reason: "dependência resolvida" }
+  - { from: execution, to: done,        allowed_by: [coordenador], event: card.done, guard: "task.completed ACKED" }
+  - { from: execution, to: cancelled,   allowed_by: [coordenador], event: card.rejected, reason: "task.failed definitivo / DEAD_LETTER" }
+  - { from: waiting,   to: cancelled,   allowed_by: [coordenador], event: card.rejected, reason: "bloqueio irreversível" }
+
+events_emitted:
+  backlog_entry:            [card.created]
+  analysis_to_todo:         [card.validated]
+  todo_to_execution:        [task.assigned]
+  execution_specialist_ack: [task.accepted]
+  execution_to_done:        [task.completed, card.done]
+  to_cancelled:             [card.rejected]
+
+notes:
+  delivery_guarantee: at_least_once
+  a2a_protocol: "a2a/1.0"
+  traceability: "card.trace_id == envelope.trace_id em todas as mensagens A2A do fluxo"

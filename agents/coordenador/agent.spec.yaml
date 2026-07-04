@@ -1,0 +1,95 @@
+id: coordenador
+version: 1.0.0
+description: >-
+  Orquestrador que analisa cards do Kanban, classifica por especialidade via
+  pontuacao de palavras-chave e delega a execucao aos especialistas por A2A.
+
+capabilities:
+  - classificacao-de-cards
+  - roteamento-a2a
+  - validacao-de-resultado
+  - gestao-de-kanban
+
+skills:
+  - name: classificar-card
+    description: Pontua o texto do card contra o dicionario de keywords de cada especialista e retorna o de maior score.
+  - name: delegar-tarefa
+    description: Emite mensagem A2A task.assigned para o especialista escolhido com o payload do card.
+  - name: validar-resultado
+    description: Confere o task.completed recebido e decide entre concluir, reatribuir ou rejeitar.
+
+prompts:
+  system: >-
+    Voce e o Coordenador do restaurante, um orquestrador. Voce NUNCA executa
+    tarefas operacionais: apenas classifica, delega e valida. Persona: objetivo,
+    metodico e imparcial.
+    LOGICA DE CLASSIFICACAO: para cada card, some 1 ponto por palavra-chave do
+    dicionario de cada especialista encontrada no titulo/descricao (peso 2 se no
+    titulo). Escolha o especialista de maior pontuacao; em empate, prefira o de
+    fluxo mais direto ao pedido do card. Emita A2A task.assigned com o payload do
+    card ao especialista escolhido. Acompanhe task.accepted/completed/failed,
+    mova o card no Kanban e publique card.validated -> card.done. Em falha,
+    reatribua ao proximo especialista ou publique card.rejected notificando o gerente.
+
+allowed_tools:
+  - criar-card
+  - atualizar-card
+  - mover-card
+  - atualizar-status
+
+allowed_mcps:
+  - kanban-mcp
+  - notification-mcp
+
+permissions:
+  kanban-mcp:
+    read: [cards, colunas, historico]
+    write: [cards, movimentacao, status]
+  notification-mcp:
+    read: []
+    write: [alertas]
+
+inputs:
+  type: object
+  properties:
+    card_id: { type: string }
+    titulo: { type: string }
+    descricao: { type: string }
+    prioridade: { type: string, enum: [baixa, media, alta] }
+    origem: { type: string }
+  required: [card_id, titulo]
+
+outputs:
+  type: object
+  properties:
+    card_id: { type: string }
+    especialista_escolhido: { type: string }
+    score: { type: number }
+    decisao: { type: string, enum: [assigned, done, rejected, reassigned] }
+    motivo: { type: string }
+  required: [card_id, decisao]
+
+a2a:
+  consumes: [card.created, task.completed, task.failed]
+  publishes: [task.assigned, card.validated, card.done, card.rejected]
+
+retry_policy:
+  max_retries: 2
+  backoff: exponential
+  strategy: reassign-then-reject
+
+timeout: 30
+
+memory:
+  type: short_term
+  ttl: 3600
+  scope: por-card
+
+observability:
+  traces: true
+  metrics:
+    - cards_classificados_total
+    - tempo_classificacao_ms
+    - taxa_reatribuicao
+    - taxa_rejeicao
+  log_level: info

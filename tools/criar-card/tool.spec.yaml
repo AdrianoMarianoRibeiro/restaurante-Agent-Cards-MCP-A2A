@@ -1,0 +1,103 @@
+id: criar-card
+version: 1.0.0
+description: Cria uma nova tarefa (card) no quadro Kanban do restaurante para rastrear pedidos e tarefas operacionais.
+type: mcp_tool
+backing_mcp: kanban-mcp
+backing_method: createCard
+
+input_schema:
+  type: object
+  properties:
+    board_id:
+      type: string
+      description: Identificador do quadro Kanban (cozinha, salao, delivery).
+    title:
+      type: string
+      minLength: 1
+      maxLength: 140
+      description: Título curto e descritivo do card.
+    description:
+      type: string
+      description: Detalhamento da tarefa ou observações do pedido.
+    column_id:
+      type: string
+      default: a-fazer
+      description: Coluna inicial do card.
+    priority:
+      type: string
+      enum: [baixa, media, alta, urgente]
+      default: media
+    assignee:
+      type: string
+      description: Responsável pelo card (colaborador ou agente).
+    due_at:
+      type: string
+      format: date-time
+    labels:
+      type: array
+      items:
+        type: string
+    order_ref:
+      type: string
+      description: Referência ao pedido de origem.
+  required: [board_id, title]
+
+output_schema:
+  type: object
+  properties:
+    card_id:
+      type: string
+    board_id:
+      type: string
+    column_id:
+      type: string
+    title:
+      type: string
+    priority:
+      type: string
+    created_at:
+      type: string
+      format: date-time
+    status:
+      type: string
+  required: [card_id, board_id, column_id, status]
+
+errors:
+  - code: BOARD_NOT_FOUND
+    message: O quadro informado não existe.
+    retryable: false
+  - code: COLUMN_NOT_FOUND
+    message: A coluna informada não pertence ao quadro.
+    retryable: false
+  - code: VALIDATION_ERROR
+    message: Parâmetros obrigatórios ausentes ou inválidos.
+    retryable: false
+  - code: KANBAN_UNAVAILABLE
+    message: Serviço Kanban temporariamente indisponível.
+    retryable: true
+
+permissions:
+  required_scopes:
+    - kanban:card:write
+    - kanban:board:read
+
+idempotent: false
+side_effects:
+  - Cria um novo registro de card no Kanban.
+  - Pode disparar notificação para o responsável designado.
+
+used_by:
+  - agente-atendimento
+  - agente-gerente
+  - agente-cozinha
+
+timeout_ms: 5000
+retry_policy:
+  max_retries: 2
+  backoff: exponential
+
+observability:
+  emit_span: true
+  metrics:
+    - kanban_card_created_total
+    - kanban_create_latency_ms

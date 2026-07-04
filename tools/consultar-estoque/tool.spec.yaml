@@ -1,0 +1,79 @@
+id: consultar-estoque
+version: 1.0.0
+description: Consulta o saldo atual de um insumo no estoque do restaurante, incluindo quantidade reservada e nível mínimo.
+type: mcp_tool
+backing_mcp: inventory-mcp
+backing_method: checkStock
+
+input_schema:
+  type: object
+  properties:
+    sku:
+      type: string
+      description: Código do insumo/produto a consultar.
+    location_id:
+      type: string
+      default: principal
+      description: Depósito ou unidade.
+    unit:
+      type: string
+      enum: [kg, un, l, g, ml]
+      description: Unidade desejada no retorno.
+  required: [sku]
+
+output_schema:
+  type: object
+  properties:
+    sku:
+      type: string
+    name:
+      type: string
+    available_qty:
+      type: number
+    reserved_qty:
+      type: number
+    unit:
+      type: string
+    min_level:
+      type: number
+    below_minimum:
+      type: boolean
+    checked_at:
+      type: string
+      format: date-time
+  required: [sku, available_qty, unit, below_minimum]
+
+errors:
+  - code: SKU_NOT_FOUND
+    message: O insumo informado não existe no catálogo.
+    retryable: false
+  - code: LOCATION_NOT_FOUND
+    message: Depósito ou unidade inexistente.
+    retryable: false
+  - code: INVENTORY_UNAVAILABLE
+    message: Serviço de estoque temporariamente indisponível.
+    retryable: true
+
+permissions:
+  required_scopes:
+    - inventory:stock:read
+
+idempotent: true
+side_effects: []
+
+used_by:
+  - agente-estoque
+  - agente-cozinha
+  - agente-atendimento
+
+timeout_ms: 4000
+retry_policy:
+  max_retries: 3
+  backoff: exponential
+
+observability:
+  emit_span: true
+  metrics:
+    - inventory_check_total
+    - inventory_check_latency_ms
+    - inventory_below_minimum_total

@@ -1,0 +1,117 @@
+id: emitir-pedido
+version: 1.0.0
+description: Registra um novo pedido/ordem no banco de dados do restaurante, consolidando itens, cliente e valores.
+type: mcp_tool
+backing_mcp: restaurant-db-mcp
+backing_method: saveOrder
+
+input_schema:
+  type: object
+  properties:
+    channel:
+      type: string
+      enum: [balcao, delivery, mesa, whatsapp]
+      description: Canal de origem do pedido.
+    customer:
+      type: object
+      properties:
+        name:
+          type: string
+        phone:
+          type: string
+        document:
+          type: string
+      required: [name]
+    items:
+      type: array
+      minItems: 1
+      items:
+        type: object
+        properties:
+          sku:
+            type: string
+          name:
+            type: string
+          qty:
+            type: number
+            minimum: 1
+          unit_price:
+            type: number
+            minimum: 0
+        required: [sku, qty, unit_price]
+    table_number:
+      type: integer
+      minimum: 1
+    delivery_address:
+      type: object
+      properties:
+        street:
+          type: string
+        district:
+          type: string
+        reference:
+          type: string
+    notes:
+      type: string
+    idempotency_key:
+      type: string
+  required: [channel, customer, items]
+
+output_schema:
+  type: object
+  properties:
+    order_id:
+      type: string
+    order_number:
+      type: integer
+    total_amount:
+      type: number
+    currency:
+      type: string
+    status:
+      type: string
+    created_at:
+      type: string
+      format: date-time
+  required: [order_id, total_amount, status]
+
+errors:
+  - code: VALIDATION_ERROR
+    message: Campos obrigatórios ausentes ou itens inválidos.
+    retryable: false
+  - code: ITEM_NOT_FOUND
+    message: Um SKU informado não existe no cardápio.
+    retryable: false
+  - code: DUPLICATE_ORDER
+    message: Pedido já registrado para a idempotency_key informada.
+    retryable: false
+  - code: DB_UNAVAILABLE
+    message: Banco de dados temporariamente indisponível.
+    retryable: true
+
+permissions:
+  required_scopes:
+    - orders:write
+    - menu:read
+
+idempotent: true
+side_effects:
+  - Persiste um novo pedido no banco de dados.
+  - Pode reservar itens no estoque.
+  - Emite evento de pedido recebido.
+
+used_by:
+  - agente-atendimento
+  - agente-gerente
+
+timeout_ms: 6000
+retry_policy:
+  max_retries: 2
+  backoff: exponential
+
+observability:
+  emit_span: true
+  metrics:
+    - orders_created_total
+    - orders_save_latency_ms
+    - orders_total_amount_brl

@@ -1,0 +1,63 @@
+id: restaurante-multiagente
+version: 1.0.0
+kind: multi-agent-system
+description: >
+  Sistema de gerenciamento de equipe de restaurante baseado em múltiplos agentes.
+  Um Coordenador analisa cards de um Kanban, classifica por especialidade e delega
+  via A2A ao especialista adequado, que executa usando ferramentas (tools) sobre MCPs.
+  Projetado com Spec-Based Development: as specs são a fonte de verdade e o código é
+  gerado/derivado a partir delas.
+
+architecture:
+  pattern: orchestrator-workers
+  orchestrator: coordenador
+  workers: [cozinheiro, auxiliar-cozinha, garcom, caixa, estoquista, compras, limpeza, delivery, financeiro, rh]
+  communication: a2a/1.0            # ver a2a/a2a.spec.yaml
+  tool_layer: mcp/1.0               # ver mcp/*/mcp.spec.yaml
+  board: kanban                     # ver kanban/kanban.spec.yaml
+  runtime_reference: app/backend    # projeção executável das specs
+
+components:
+  agents:  { path: agents/,  count: 11, spec: agent.spec.yaml }
+  mcps:    { path: mcp/,      count: 10, spec: mcp.spec.yaml }
+  tools:   { path: tools/,    count: 10, spec: tool.spec.yaml }
+  a2a:     { path: a2a/,      spec: a2a.spec.yaml }
+  kanban:  { path: kanban/,   spec: kanban.spec.yaml }
+  observability: { path: observability/, spec: observability.spec.yaml }
+  diagrams: { path: diagrams/diagrams.md }
+
+flow:
+  - cliente cria card                -> status backlog, emit card.created
+  - coordenador recebe               -> move analysis
+  - analisa (classify by capability) -> escolhe especialista
+  - seleciona especialista           -> move todo, envia A2A task.assigned
+  - especialista executa             -> task.accepted, move execution, chama MCPs
+  - atualiza kanban                  -> move waiting
+  - notifica coordenador             -> A2A task.completed
+  - coordenador valida               -> move done, emit card.done
+  - finaliza                         -> métricas + auditoria
+
+classification:
+  method: keyword-capability-scoring
+  rule: >
+    score = Σ pesos das capabilities do agente encontradas no texto do card
+    (palavra composta = 2 pts, simples = 1 pt). Maior score vence; empate → ordem
+    de registro; nenhum match → fallback auxiliar-cozinha.
+  upgrade_path: substituível por LLM classifier (function-calling) sem mudar o contrato.
+
+quality_attributes:
+  reliability: A2A at-least-once, retry (max 2, backoff exponencial), dead-letter + compensação
+  observability: trace por card, logs estruturados, métricas, auditoria (ver observability/)
+  security: permissões por agente/MCP (allow-list de tools e methods), least-privilege
+  scalability: especialistas stateless, adicionáveis por nova spec + registro
+
+non_goals:
+  - persistência durável (demo usa memória; produção → Postgres/event store)
+  - autenticação de usuário final (fora de escopo da demo)
+
+codegen:
+  target: >
+    A partir destas specs é possível gerar automaticamente: definições de agentes
+    (system prompts + tool bindings), servidores MCP (stubs a partir de methods/schemas),
+    wrappers de tools, contratos A2A tipados e o modelo do Kanban.
+  reference_impl: app/  (backend Node zero-dep + frontend SPA)

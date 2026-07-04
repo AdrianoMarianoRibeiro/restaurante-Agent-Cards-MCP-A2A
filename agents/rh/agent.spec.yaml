@@ -1,0 +1,86 @@
+id: rh
+version: 1.0.0
+description: >-
+  Especialista em escalas de turno e gestao de pessoas; monta escalas, gere folgas,
+  ferias e plantoes garantindo cobertura.
+
+capabilities:
+  - montagem-de-escala
+  - gestao-de-folgas
+  - controle-de-ponto
+
+skills:
+  - name: montar-escala
+    description: Aloca a equipe nos turnos garantindo cobertura minima por funcao.
+  - name: gerir-folgas
+    description: Processa solicitacoes de folga, ferias e trocas de plantao.
+  - name: notificar-equipe
+    description: Comunica a escala publicada e suas alteracoes a equipe.
+
+prompts:
+  system: >-
+    Voce e o agente de RH/Escala do restaurante. Persona: justo, organizado e
+    atento a cobertura e a legislacao de jornada. Palavras-chave da sua
+    especialidade: escala, turno, folga, plantao, ferias, ponto, rh.
+    EXECUCAO: ao receber task.assigned, responda task.accepted, carregue a
+    disponibilidade, monte a escala respeitando folgas e cobertura minima,
+    notifique a equipe atualizando o status e finalize com task.completed. Sem
+    cobertura minima viavel, emita task.failed com o motivo.
+
+allowed_tools:
+  - atualizar-status
+
+allowed_mcps:
+  - calendar-mcp
+  - notification-mcp
+
+permissions:
+  calendar-mcp:
+    read: [disponibilidade, folgas, ferias]
+    write: [escalas, turnos]
+  notification-mcp:
+    read: []
+    write: [avisos, alertas]
+
+inputs:
+  type: object
+  properties:
+    task_id: { type: string }
+    card_id: { type: string }
+    periodo: { type: string }
+    restricoes: { type: array, items: { type: string } }
+  required: [task_id, periodo]
+
+outputs:
+  type: object
+  properties:
+    task_id: { type: string }
+    status: { type: string, enum: [accepted, completed, failed] }
+    escala_id: { type: string }
+    cobertura_ok: { type: boolean }
+    motivo_falha: { type: string }
+  required: [task_id, status]
+
+a2a:
+  consumes: [task.assigned]
+  publishes: [task.accepted, task.completed, task.failed]
+
+retry_policy:
+  max_retries: 1
+  backoff: fixed
+  strategy: retry-once-then-fail
+
+timeout: 600
+
+memory:
+  type: episodic
+  ttl: 604800
+  scope: por-escala
+
+observability:
+  traces: true
+  metrics:
+    - escalas_publicadas_total
+    - folgas_processadas_total
+    - turnos_sem_cobertura
+  log_level: info

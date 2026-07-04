@@ -1,0 +1,99 @@
+id: consultar-financeiro
+version: 1.0.0
+description: Consulta relatórios financeiros do restaurante (faturamento, ticket médio, formas de pagamento) por período.
+type: mcp_tool
+backing_mcp: financial-mcp
+backing_method: getReport
+
+input_schema:
+  type: object
+  properties:
+    report_type:
+      type: string
+      enum: [faturamento, ticket_medio, formas_pagamento, fluxo_caixa]
+      description: Tipo de relatório solicitado.
+    date_from:
+      type: string
+      format: date
+      description: Data inicial do período (inclusiva).
+    date_to:
+      type: string
+      format: date
+      description: Data final do período (inclusiva).
+    channel:
+      type: string
+      enum: [balcao, delivery, mesa, whatsapp]
+    granularity:
+      type: string
+      enum: [dia, semana, mes]
+      default: dia
+  required: [report_type, date_from, date_to]
+
+output_schema:
+  type: object
+  properties:
+    report_type:
+      type: string
+    period:
+      type: object
+      properties:
+        date_from:
+          type: string
+          format: date
+        date_to:
+          type: string
+          format: date
+    currency:
+      type: string
+    total:
+      type: number
+    series:
+      type: array
+      items:
+        type: object
+        properties:
+          label:
+            type: string
+          value:
+            type: number
+        required: [label, value]
+    generated_at:
+      type: string
+      format: date-time
+  required: [report_type, total, series]
+
+errors:
+  - code: INVALID_PERIOD
+    message: Data inicial posterior à final ou datas inválidas.
+    retryable: false
+  - code: UNKNOWN_REPORT
+    message: Tipo de relatório não suportado.
+    retryable: false
+  - code: NO_DATA
+    message: Sem dados para o período/filtro informado.
+    retryable: false
+  - code: FINANCIAL_UNAVAILABLE
+    message: Serviço financeiro temporariamente indisponível.
+    retryable: true
+
+permissions:
+  required_scopes:
+    - financial:report:read
+
+idempotent: true
+side_effects: []
+
+used_by:
+  - agente-financeiro
+  - agente-gerente
+
+timeout_ms: 8000
+retry_policy:
+  max_retries: 2
+  backoff: exponential
+
+observability:
+  emit_span: true
+  metrics:
+    - financial_reports_generated_total
+    - financial_report_latency_ms

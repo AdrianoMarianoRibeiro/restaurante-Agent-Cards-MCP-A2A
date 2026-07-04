@@ -1,0 +1,12 @@
+# segredos — NUNCA versionar
+.env
+*.env
+!.env.example
+
+# dependências / build
+node_modules/
+dist/
+
+# logs e temporários
+*.log
+.DS_Store

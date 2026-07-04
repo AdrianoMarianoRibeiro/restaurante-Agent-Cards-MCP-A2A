@@ -1,0 +1,11 @@
+{
+  "name": "restaurante-agent-cards-mcp-a2a",
+  "version": "1.0.0",
+  "description": "Sistema multiagente de restaurante — Coordenador + especialistas via A2A sobre MCPs, orquestrados por um Kanban. Spec-Based Development.",
+  "private": true,
+  "scripts": {
+    "start": "node app/backend/server.js",
+    "dev": "PORT=7070 node app/backend/server.js"
+  },
+  "engines": { "node": ">=18" }
+}

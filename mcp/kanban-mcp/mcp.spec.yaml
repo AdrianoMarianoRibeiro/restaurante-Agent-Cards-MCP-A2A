@@ -1,0 +1,106 @@
+id: kanban-mcp
+version: 1.0.0
+protocol: "mcp/1.0"
+description: Quadro Kanban operacional para acompanhar o fluxo de pedidos e tarefas.
+transport: http+sse
+
+resources:
+  - uri: kanban://cards
+    name: Cartoes
+    description: Cartoes representando pedidos ou tarefas.
+    schema_ref: Card
+  - uri: kanban://columns
+    name: Colunas
+    description: Colunas do fluxo (etapas do processo).
+    schema_ref: Column
+  - uri: kanban://board
+    name: Quadro
+    description: Metadados do quadro e ordenacao.
+    schema_ref: Board
+
+methods:
+  - name: createCard
+    description: Cria um cartao na coluna inicial do quadro.
+    params:
+      type: object
+      required: [titulo]
+      properties:
+        titulo: { type: string }
+        orderId: { type: string }
+        prioridade: { type: string, enum: [baixa, media, alta] }
+        responsavel: { type: string }
+    returns: { $ref: Card }
+  - name: moveCard
+    description: Move um cartao entre colunas.
+    params:
+      type: object
+      required: [cardId, toColumnId]
+      properties:
+        cardId: { type: string }
+        toColumnId: { type: string }
+        position: { type: integer, minimum: 0 }
+    returns: { $ref: Card }
+  - name: updateCard
+    description: Atualiza campos de um cartao.
+    params:
+      type: object
+      required: [cardId]
+      properties:
+        cardId: { type: string }
+        titulo: { type: string }
+        prioridade: { type: string, enum: [baixa, media, alta] }
+        responsavel: { type: string }
+    returns: { $ref: Card }
+  - name: getCard
+    description: Retorna um cartao especifico.
+    params:
+      type: object
+      required: [cardId]
+      properties:
+        cardId: { type: string }
+    returns: { $ref: Card }
+
+schemas:
+  Card:
+    id: string
+    titulo: string
+    columnId: string
+    orderId: string
+    prioridade: string
+    responsavel: string
+    position: integer
+    atualizadoEm: string
+  Column:
+    id: string
+    nome: string
+    ordem: integer
+    wipLimit: integer
+  Board:
+    id: string
+    nome: string
+    columns: array
+
+authentication:
+  type: api_key
+  scopes: [cards:read, cards:write, board:read]
+
+permissions:
+  agente-atendimento: [createCard, getCard, updateCard]
+  agente-cozinha: [moveCard, updateCard, getCard]
+  agente-gerente: [createCard, moveCard, updateCard, getCard]
+
+events:
+  emits: [card.created, card.moved, card.updated]
+  consumes: [order.created, kitchen.ticket_bumped]
+
+examples:
+  - method: createCard
+    request: { titulo: "Pedido mesa 05", orderId: o-9001, prioridade: alta }
+    response: { id: c-500, titulo: "Pedido mesa 05", columnId: col-recebido, prioridade: alta, position: 0 }
+  - method: moveCard
+    request: { cardId: c-500, toColumnId: col-preparo }
+    response: { id: c-500, columnId: col-preparo, position: 2 }
+
+observability:
+  metrics: [cards_created_total, cards_moved_total, board_wip_current]
+  log_level: info

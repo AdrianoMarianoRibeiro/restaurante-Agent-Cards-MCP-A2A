@@ -1,0 +1,91 @@
+id: atualizar-card
+version: 1.0.0
+description: Atualiza campos de um card existente no Kanban (título, descrição, prioridade, responsável, prazo, etiquetas).
+type: mcp_tool
+backing_mcp: kanban-mcp
+backing_method: updateCard
+
+input_schema:
+  type: object
+  properties:
+    card_id:
+      type: string
+      description: Identificador do card a ser atualizado.
+    title:
+      type: string
+      maxLength: 140
+    description:
+      type: string
+    priority:
+      type: string
+      enum: [baixa, media, alta, urgente]
+    assignee:
+      type: string
+    due_at:
+      type: string
+      format: date-time
+    labels:
+      type: array
+      items:
+        type: string
+    expected_version:
+      type: integer
+      minimum: 1
+      description: Versão esperada para controle de concorrência otimista.
+  required: [card_id]
+
+output_schema:
+  type: object
+  properties:
+    card_id:
+      type: string
+    updated_fields:
+      type: array
+      items:
+        type: string
+    version:
+      type: integer
+    updated_at:
+      type: string
+      format: date-time
+  required: [card_id, updated_fields, version]
+
+errors:
+  - code: CARD_NOT_FOUND
+    message: O card informado não existe.
+    retryable: false
+  - code: VALIDATION_ERROR
+    message: Nenhum campo atualizável informado ou valor inválido.
+    retryable: false
+  - code: VERSION_CONFLICT
+    message: A versão esperada não corresponde à versão atual do card.
+    retryable: true
+  - code: KANBAN_UNAVAILABLE
+    message: Serviço Kanban temporariamente indisponível.
+    retryable: true
+
+permissions:
+  required_scopes:
+    - kanban:card:write
+
+idempotent: true
+side_effects:
+  - Altera os campos persistidos do card.
+  - Incrementa a versão do card.
+
+used_by:
+  - agente-atendimento
+  - agente-gerente
+  - agente-cozinha
+
+timeout_ms: 5000
+retry_policy:
+  max_retries: 2
+  backoff: exponential
+
+observability:
+  emit_span: true
+  metrics:
+    - kanban_card_updated_total
+    - kanban_update_latency_ms
+    - kanban_version_conflict_total

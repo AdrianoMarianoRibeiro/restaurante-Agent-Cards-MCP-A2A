@@ -1,0 +1,91 @@
+id: kitchen-display-mcp
+version: 1.0.0
+protocol: "mcp/1.0"
+description: KDS que exibe tickets de preparo por estacao de cozinha.
+transport: http+sse
+
+resources:
+  - uri: kds://tickets
+    name: Tickets
+    description: Comandas de preparo exibidas na cozinha.
+    schema_ref: Ticket
+  - uri: kds://stations
+    name: Estacoes
+    description: Estacoes de trabalho (grelha, fritadeira, saladas).
+    schema_ref: Station
+
+methods:
+  - name: pushTicket
+    description: Envia um novo ticket para uma estacao.
+    params:
+      type: object
+      required: [orderId, stationId, itens]
+      properties:
+        orderId: { type: string }
+        stationId: { type: string }
+        itens:
+          type: array
+          items:
+            type: object
+            properties:
+              nome: { type: string }
+              quantidade: { type: integer, minimum: 1 }
+              observacao: { type: string }
+    returns: { $ref: Ticket }
+  - name: updateTicket
+    description: Atualiza itens ou status de um ticket.
+    params:
+      type: object
+      required: [ticketId]
+      properties:
+        ticketId: { type: string }
+        status: { type: string, enum: [fila, preparando, pronto] }
+    returns: { $ref: Ticket }
+  - name: bump
+    description: Marca o ticket como pronto e remove da fila ativa.
+    params:
+      type: object
+      required: [ticketId]
+      properties:
+        ticketId: { type: string }
+    returns: { $ref: Ticket }
+
+schemas:
+  Ticket:
+    id: string
+    orderId: string
+    stationId: string
+    itens: array
+    status: string
+    tempoDecorrido: integer
+    criadoEm: string
+  Station:
+    id: string
+    nome: string
+    tipo: string
+    ativa: boolean
+
+authentication:
+  type: api_key
+  scopes: [tickets:read, tickets:write, stations:read]
+
+permissions:
+  agente-atendimento: [pushTicket]
+  agente-cozinha: [pushTicket, updateTicket, bump]
+  agente-gerente: [pushTicket, updateTicket, bump]
+
+events:
+  emits: [kitchen.ticket_pushed, kitchen.ticket_bumped, kitchen.ticket_updated]
+  consumes: [order.created, order.cancelled]
+
+examples:
+  - method: pushTicket
+    request: { orderId: o-9001, stationId: st-grelha, itens: [ { nome: "Picanha na chapa", quantidade: 2, observacao: "ao ponto" } ] }
+    response: { id: tk-450, orderId: o-9001, stationId: st-grelha, status: fila }
+  - method: bump
+    request: { ticketId: tk-450 }
+    response: { id: tk-450, status: pronto, tempoDecorrido: 720 }
+
+observability:
+  metrics: [tickets_pushed_total, tickets_bumped_total, ticket_prep_time_seconds]
+  log_level: info

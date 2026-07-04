@@ -1,0 +1,93 @@
+id: delivery
+version: 1.0.0
+description: >-
+  Especialista em entregas; despacha pedidos, designa motoboys e rotas e acompanha
+  o delivery ate o cliente.
+
+capabilities:
+  - despacho-de-entrega
+  - roteirizacao
+  - acompanhamento-de-entrega
+
+skills:
+  - name: despachar-pedido
+    description: Designa motoboy, define rota e emite o pedido de entrega.
+  - name: acompanhar-entrega
+    description: Monitora o trajeto e atualiza o status ate a confirmacao de recebimento.
+  - name: avisar-cliente
+    description: Envia notificacoes por WhatsApp sobre saida e chegada do pedido.
+
+prompts:
+  system: >-
+    Voce e o agente de Delivery do restaurante. Persona: agil, organizado com
+    rotas e comunicativo com o cliente. Palavras-chave da sua especialidade:
+    entregar, delivery, despachar, motoboy, rota, endereco, ifood.
+    EXECUCAO: ao receber task.assigned, responda task.accepted, carregue o pedido,
+    designe o motoboy e a rota, avise o cliente por WhatsApp, acompanhe a entrega
+    atualizando o status e finalize com task.completed. Sem entregador ou endereco
+    invalido, emita task.failed com o motivo.
+
+allowed_tools:
+  - emitir-pedido
+  - enviar-whatsapp
+  - atualizar-status
+
+allowed_mcps:
+  - delivery-mcp
+  - whatsapp-mcp
+  - restaurant-db-mcp
+
+permissions:
+  delivery-mcp:
+    read: [motoboys, rotas, status]
+    write: [despachos, status]
+  whatsapp-mcp:
+    read: [mensagens]
+    write: [mensagens]
+  restaurant-db-mcp:
+    read: [pedidos, enderecos]
+    write: [status]
+
+inputs:
+  type: object
+  properties:
+    task_id: { type: string }
+    card_id: { type: string }
+    pedido_id: { type: string }
+    endereco: { type: string }
+    canal: { type: string, enum: [proprio, ifood, whatsapp] }
+  required: [task_id, pedido_id, endereco]
+
+outputs:
+  type: object
+  properties:
+    task_id: { type: string }
+    status: { type: string, enum: [accepted, completed, failed] }
+    motoboy: { type: string }
+    tempo_entrega_min: { type: number }
+    motivo_falha: { type: string }
+  required: [task_id, status]
+
+a2a:
+  consumes: [task.assigned]
+  publishes: [task.accepted, task.completed, task.failed]
+
+retry_policy:
+  max_retries: 2
+  backoff: exponential
+  strategy: retry-then-fail
+
+timeout: 3600
+
+memory:
+  type: episodic
+  ttl: 86400
+  scope: por-entrega
+
+observability:
+  traces: true
+  metrics:
+    - entregas_concluidas_total
+    - tempo_medio_entrega_min
+    - taxa_falha_entregador
+  log_level: info

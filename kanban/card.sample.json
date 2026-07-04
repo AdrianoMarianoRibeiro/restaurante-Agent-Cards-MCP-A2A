@@ -1,0 +1,91 @@
+{
+  "id": "CARD-2026-000482",
+  "title": "Pedido mesa 7 — Moqueca de Peixe + Arroz de Brócolis",
+  "description": "Cliente da mesa 7 solicitou 1x Moqueca de Peixe e 1x Arroz de Brócolis, sem pimenta. Pagamento no fechamento.",
+  "priority": "high",
+  "status": "done",
+  "assignee": "caixa",
+  "trace_id": "trace-7c1f9b20",
+  "createdAt": "2026-07-03T12:00:00-03:00",
+  "updatedAt": "2026-07-03T12:48:12-03:00",
+  "classification": {
+    "categoria": "pedido",
+    "subcategoria": "prato-principal",
+    "canal": "salao"
+  },
+  "result": {
+    "valor": 86.90,
+    "forma_pagamento": "pix",
+    "artifacts": [
+      "comanda:CMD-7-000482",
+      "nota:NF-2026-000482",
+      "comprovante:PIX-E2E-3F9A7C2B"
+    ],
+    "observacao": "Moqueca sem pimenta, conforme pedido. Gorjeta não incluída."
+  },
+  "history": [
+    {
+      "from": null,
+      "to": "backlog",
+      "actor": "coordenador",
+      "at": "2026-07-03T12:00:00-03:00",
+      "duration_ms": 0,
+      "reason": "Demanda registrada a partir do pedido da mesa 7",
+      "events": ["card.created"]
+    },
+    {
+      "from": "backlog",
+      "to": "analysis",
+      "actor": "coordenador",
+      "at": "2026-07-03T12:00:45-03:00",
+      "duration_ms": 45000,
+      "reason": "Puxado para classificação (Em Análise com capacidade disponível)",
+      "events": []
+    },
+    {
+      "from": "analysis",
+      "to": "todo",
+      "actor": "coordenador",
+      "at": "2026-07-03T12:02:30-03:00",
+      "duration_ms": 105000,
+      "reason": "Classificado como pedido de salão; validado e priorizado (high)",
+      "events": ["card.validated"]
+    },
+    {
+      "from": "todo",
+      "to": "execution",
+      "actor": "coordenador",
+      "at": "2026-07-03T12:05:00-03:00",
+      "duration_ms": 150000,
+      "reason": "Delegado o preparo ao cozinheiro (Em Execução com capacidade)",
+      "events": ["task.assigned"]
+    },
+    {
+      "from": "execution",
+      "to": "waiting",
+      "actor": "coordenador",
+      "at": "2026-07-03T12:23:01-03:00",
+      "duration_ms": 1081000,
+      "reason": "Pratos prontos (task.completed do cozinheiro); aguardando garçom entregar e cliente solicitar fechamento",
+      "events": ["task.completed"]
+    },
+    {
+      "from": "waiting",
+      "to": "execution",
+      "actor": "coordenador",
+      "at": "2026-07-03T12:44:00-03:00",
+      "duration_ms": 1259000,
+      "reason": "Cliente pediu a conta; delegado fechamento ao caixa",
+      "events": ["task.assigned"]
+    },
+    {
+      "from": "execution",
+      "to": "done",
+      "actor": "coordenador",
+      "at": "2026-07-03T12:48:12-03:00",
+      "duration_ms": 252000,
+      "reason": "Pagamento via pix confirmado pelo caixa (task.completed + ack); pedido concluído",
+      "events": ["task.completed", "card.done"]
+    }
+  ]
+}

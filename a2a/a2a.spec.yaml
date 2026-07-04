@@ -1,0 +1,147 @@
+protocol: "a2a/1.0"
+description: >
+  Especificação do protocolo Agent-to-Agent (A2A) do sistema multiagente do
+  restaurante. Orquestração em estrela com o coordenador como hub.
+
+transport:
+  type: message-queue
+  pattern: request-ack
+  serialization: json
+  encoding: utf-8
+  delivery_guarantee: at_least_once
+  ordering: per-trace
+  dead_letter_queue: a2a.dead_letter
+
+roles:
+  orchestrator: coordenador
+  specialists:
+    - cozinheiro
+    - auxiliar-cozinha
+    - garcom
+    - caixa
+    - estoquista
+    - compras
+    - limpeza
+    - delivery
+    - financeiro
+    - rh
+
+envelope:
+  id:          { type: string, format: uuid, required: true, description: "ID único da mensagem" }
+  protocol:    { type: string, required: true, const: "a2a/1.0" }
+  from:        { type: string, required: true, description: "papel do remetente" }
+  to:          { type: string, required: true, description: "papel do destinatário" }
+  type:        { type: string, required: true, enum: [task.assigned, task.accepted, task.completed, task.failed] }
+  card_id:     { type: string, required: true, description: "card do Kanban relacionado" }
+  trace_id:    { type: string, required: true, description: "correlaciona o fluxo inteiro" }
+  payload:     { type: object, required: true, description: "conteúdo específico do type" }
+  state:       { type: string, required: true, enum: [SENT, DELIVERED, ACKED, RETRYING, RETRY, DEAD_LETTER] }
+  attempt:     { type: integer, required: true, minimum: 0, default: 0 }
+  max_retries: { type: integer, required: true, const: 2 }
+  ts:          { type: string, format: date-time, required: true }
+  acked:       { type: boolean, required: true, default: false }
+  history:
+    type: array
+    required: true
+    items:
+      state:  { type: string, enum: [SENT, DELIVERED, ACKED, RETRYING, RETRY, DEAD_LETTER] }
+      at:     { type: string, format: date-time }
+      detail: { type: string }
+
+message_types:
+  - type: task.assigned
+    from_role: coordenador
+    to_role: [cozinheiro, auxiliar-cozinha, garcom, caixa, estoquista, compras, limpeza, delivery, financeiro, rh]
+    payload_schema: TaskAssignedPayload   # ver message-schemas.yaml
+    ack_required: true
+    timeout_ms: 30000
+    max_retries: 2
+
+  - type: task.accepted
+    from_role: [cozinheiro, auxiliar-cozinha, garcom, caixa, estoquista, compras, limpeza, delivery, financeiro, rh]
+    to_role: coordenador
+    payload_schema: TaskAcceptedPayload
+    ack_required: true
+    timeout_ms: 15000
+    max_retries: 2
+
+  - type: task.completed
+    from_role: [cozinheiro, auxiliar-cozinha, garcom, caixa, estoquista, compras, limpeza, delivery, financeiro, rh]
+    to_role: coordenador
+    payload_schema: TaskCompletedPayload
+    ack_required: true
+    timeout_ms: 15000
+    max_retries: 2
+
+  - type: task.failed
+    from_role: [cozinheiro, auxiliar-cozinha, garcom, caixa, estoquista, compras, limpeza, delivery, financeiro, rh]
+    to_role: coordenador
+    payload_schema: TaskFailedPayload
+    ack_required: true
+    timeout_ms: 15000
+    max_retries: 2
+
+# Eventos internos do coordenador (não são mensagens A2A entre agentes;
+# são anexados ao history[] do card no Kanban).
+coordinator_events:
+  - card.created
+  - card.validated
+  - card.done
+  - card.rejected
+
+states:
+  list:
+    - SENT
+    - DELIVERED
+    - ACKED
+    - RETRYING
+    - RETRY
+    - DEAD_LETTER
+  initial: SENT
+  terminal: [ACKED, DEAD_LETTER]
+  transitions:
+    - { from: SENT,        to: DELIVERED,   on: transport_deliver }
+    - { from: DELIVERED,   to: ACKED,       on: receiver_ack }
+    - { from: SENT,        to: RETRYING,    on: transient_failure }
+    - { from: DELIVERED,   to: RETRYING,    on: ack_timeout }
+    - { from: RETRYING,    to: RETRY,       on: backoff_expired, guard: "attempt < max_retries" }
+    - { from: RETRY,       to: DELIVERED,   on: redeliver_ok }
+    - { from: RETRY,       to: RETRYING,    on: transient_failure }
+    - { from: RETRYING,    to: DEAD_LETTER, on: retries_exhausted, guard: "attempt >= max_retries" }
+
+retry_policy:
+  strategy: exponential_backoff
+  base_ms: 500
+  factor: 2
+  max_retries: 2
+  formula: "delay = base_ms * factor^attempt"
+  schedule_ms: [500, 1000, 2000]
+  retry_on:
+    - ack_timeout
+    - transient_failure
+  no_retry_on:
+    - business_failure   # ex.: PAYMENT_DECLINED, OUT_OF_STOCK definitivo
+  idempotency: "id da mensagem é preservado entre tentativas; destinatário deduplica por id"
+
+dead_letter:
+  queue: a2a.dead_letter
+  trigger: "attempt >= max_retries (2) sem ack"
+  on_exhausted:
+    action: notify
+    target: coordenador
+    then: compensate
+    compensation:
+      emit_event: card.rejected
+      card_transition_to: cancelled
+      reason: dead_letter
+  retention: "preserva history[] completo para auditoria"
+
+delivery_guarantee: at_least_once
+
+examples:
+  - name: happy_path_task_assigned
+    ref: a2a-contracts.md#111
+  - name: task_completed_acked
+    ref: a2a-contracts.md#112
+  - name: dead_letter_case
+    ref: a2a-contracts.md#113

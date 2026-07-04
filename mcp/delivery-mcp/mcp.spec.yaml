@@ -1,0 +1,106 @@
+id: delivery-mcp
+version: 1.0.0
+protocol: "mcp/1.0"
+description: Coordenacao de entregas - cotacao, despacho e rastreamento.
+transport: http+sse
+
+resources:
+  - uri: del://deliveries
+    name: Entregas
+    description: Entregas em andamento e concluidas.
+    schema_ref: Delivery
+  - uri: del://drivers
+    name: Entregadores
+    description: Cadastro e disponibilidade de entregadores.
+    schema_ref: Driver
+  - uri: del://routes
+    name: Rotas
+    description: Rotas planejadas e otimizadas.
+    schema_ref: Route
+
+methods:
+  - name: quote
+    description: Calcula o valor do frete em BRL e o tempo estimado.
+    params:
+      type: object
+      required: [origem, destino]
+      properties:
+        origem: { $ref: Address }
+        destino: { $ref: Address }
+    returns: { $ref: Quote }
+  - name: dispatch
+    description: Despacha um pedido alocando o entregador mais proximo.
+    params:
+      type: object
+      required: [orderId, destino]
+      properties:
+        orderId: { type: string }
+        destino: { $ref: Address }
+    returns: { $ref: Delivery }
+  - name: trackDriver
+    description: Retorna a posicao atual do entregador.
+    params:
+      type: object
+      required: [deliveryId]
+      properties:
+        deliveryId: { type: string }
+    returns: { $ref: DriverPosition }
+
+schemas:
+  Address:
+    logradouro: string
+    numero: string
+    bairro: string
+    cidade: string
+    cep: string
+    lat: number
+    lng: number
+  Quote:
+    valorFrete: number
+    distanciaKm: number
+    tempoEstimadoMin: integer
+  Delivery:
+    id: string
+    orderId: string
+    driverId: string
+    status: string
+    criadoEm: string
+  Driver:
+    id: string
+    nome: string
+    veiculo: string
+    disponivel: boolean
+  Route:
+    id: string
+    deliveryIds: array
+    distanciaTotalKm: number
+  DriverPosition:
+    driverId: string
+    lat: number
+    lng: number
+    atualizadoEm: string
+
+authentication:
+  type: api_key
+  scopes: [delivery:quote, delivery:dispatch, delivery:track]
+
+permissions:
+  agente-atendimento: [quote, dispatch, trackDriver]
+  agente-delivery: [quote, dispatch, trackDriver]
+  agente-gerente: [quote, dispatch, trackDriver]
+
+events:
+  emits: [delivery.dispatched, delivery.delivered, delivery.status_changed]
+  consumes: [order.ready, payment.completed]
+
+examples:
+  - method: quote
+    request: { origem: { cep: "01310-100" }, destino: { cep: "04538-132" } }
+    response: { valorFrete: 12.50, distanciaKm: 6.3, tempoEstimadoMin: 28 }
+  - method: dispatch
+    request: { orderId: o-9001, destino: { logradouro: "Av. Brasil", numero: "500", bairro: Jardins, cidade: "Sao Paulo", cep: "04538-132" } }
+    response: { id: dl-210, orderId: o-9001, driverId: dr-07, status: aguardando }
+
+observability:
+  metrics: [deliveries_dispatched_total, deliveries_delivered_total, delivery_time_minutes, freight_amount_brl_sum]
+  log_level: info

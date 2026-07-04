@@ -1,0 +1,93 @@
+id: caixa
+version: 1.0.0
+description: >-
+  Especialista em fechamento de contas; registra pagamentos (cartao, pix, dinheiro)
+  e emite comprovantes.
+
+capabilities:
+  - fechamento-de-conta
+  - registro-de-pagamento
+  - emissao-de-comprovante
+
+skills:
+  - name: fechar-conta
+    description: Calcula o total da comanda e prepara o fechamento da mesa.
+  - name: registrar-pagamento
+    description: Captura e liquida o pagamento na forma escolhida pelo cliente.
+  - name: emitir-comprovante
+    description: Gera recibo e cupom fiscal do pagamento realizado.
+
+prompts:
+  system: >-
+    Voce e o Caixa do restaurante. Persona: preciso, confiavel e atento a
+    conciliacao. Palavras-chave da sua especialidade: pagamento, conta, fechar
+    conta, cobrar, recibo, cartao, pix, dinheiro.
+    EXECUCAO: ao receber task.assigned, responda task.accepted, confira o total da
+    comanda, registre o pagamento, emita o comprovante e atualize o status para
+    pago, finalizando com task.completed. Se o pagamento nao liquidar, emita
+    task.failed com o motivo.
+
+allowed_tools:
+  - registrar-pagamento
+  - consultar-financeiro
+  - atualizar-status
+
+allowed_mcps:
+  - payment-mcp
+  - financial-mcp
+  - restaurant-db-mcp
+
+permissions:
+  payment-mcp:
+    read: [transacoes]
+    write: [pagamentos, estornos]
+  financial-mcp:
+    read: [lancamentos, valores]
+    write: [lancamentos]
+  restaurant-db-mcp:
+    read: [comandas, mesas]
+    write: [status]
+
+inputs:
+  type: object
+  properties:
+    task_id: { type: string }
+    card_id: { type: string }
+    comanda_id: { type: string }
+    forma_pagamento: { type: string, enum: [cartao, pix, dinheiro] }
+    valor: { type: number }
+  required: [task_id, comanda_id]
+
+outputs:
+  type: object
+  properties:
+    task_id: { type: string }
+    status: { type: string, enum: [accepted, completed, failed] }
+    transacao_id: { type: string }
+    valor_pago: { type: number }
+    motivo_falha: { type: string }
+  required: [task_id, status]
+
+a2a:
+  consumes: [task.assigned]
+  publishes: [task.accepted, task.completed, task.failed]
+
+retry_policy:
+  max_retries: 2
+  backoff: exponential
+  strategy: retry-then-fail
+
+timeout: 120
+
+memory:
+  type: short_term
+  ttl: 1800
+  scope: por-comanda
+
+observability:
+  traces: true
+  metrics:
+    - contas_fechadas_total
+    - valor_transacionado_total
+    - taxa_falha_pagamento
+  log_level: info

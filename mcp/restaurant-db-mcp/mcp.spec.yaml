@@ -1,0 +1,118 @@
+id: restaurant-db-mcp
+version: 1.0.0
+protocol: "mcp/1.0"
+description: Banco de dados central do restaurante - cardapio, mesas, pedidos e clientes.
+transport: stdio
+
+resources:
+  - uri: db://menu
+    name: Cardapio
+    description: Itens do cardapio com precos em BRL e categorias.
+    schema_ref: MenuItem
+  - uri: db://tables
+    name: Mesas
+    description: Mesas do salao com capacidade e status.
+    schema_ref: Table
+  - uri: db://orders
+    name: Pedidos
+    description: Comandas abertas e fechadas.
+    schema_ref: Order
+  - uri: db://customers
+    name: Clientes
+    description: Cadastro e historico de clientes.
+    schema_ref: Customer
+
+methods:
+  - name: getMenu
+    description: Retorna itens do cardapio, opcionalmente filtrados por categoria.
+    params:
+      type: object
+      properties:
+        category: { type: string, enum: [entradas, pratos, bebidas, sobremesas] }
+    returns: { type: array, items: { $ref: MenuItem } }
+  - name: getTable
+    description: Retorna o estado atual de uma mesa.
+    params:
+      type: object
+      required: [tableId]
+      properties:
+        tableId: { type: string }
+    returns: { $ref: Table }
+  - name: getOrder
+    description: Retorna uma comanda completa.
+    params:
+      type: object
+      required: [orderId]
+      properties:
+        orderId: { type: string }
+    returns: { $ref: Order }
+  - name: saveOrder
+    description: Cria ou atualiza uma comanda e recalcula o total em BRL.
+    params:
+      type: object
+      required: [tableId, itens]
+      properties:
+        orderId: { type: string }
+        tableId: { type: string }
+        itens:
+          type: array
+          items:
+            type: object
+            properties:
+              menuItemId: { type: string }
+              quantidade: { type: integer, minimum: 1 }
+    returns: { $ref: Order }
+
+schemas:
+  MenuItem:
+    id: string
+    nome: string
+    categoria: string
+    preco: number
+    disponivel: boolean
+    descricao: string
+  Table:
+    id: string
+    numero: integer
+    capacidade: integer
+    status: string
+    orderId: string
+  Order:
+    id: string
+    tableId: string
+    itens: array
+    total: number
+    status: string
+    criadoEm: string
+  Customer:
+    id: string
+    nome: string
+    telefone: string
+    visitas: integer
+    ticketMedio: number
+
+authentication:
+  type: api_key
+  scopes: [menu:read, tables:read, orders:read, orders:write, customers:read]
+
+permissions:
+  agente-atendimento: [getMenu, getTable, getOrder, saveOrder]
+  agente-cozinha: [getOrder, getMenu]
+  agente-caixa: [getOrder, getTable]
+  agente-gerente: [getMenu, getTable, getOrder, saveOrder]
+
+events:
+  emits: [order.created, order.updated, table.status_changed]
+  consumes: [payment.completed]
+
+examples:
+  - method: getMenu
+    request: { category: pratos }
+    response: [ { id: m-101, nome: "Picanha na chapa", categoria: pratos, preco: 89.90, disponivel: true } ]
+  - method: saveOrder
+    request: { tableId: t-05, itens: [ { menuItemId: m-101, quantidade: 2 } ] }
+    response: { id: o-9001, tableId: t-05, total: 179.80, status: aberta }
+
+observability:
+  metrics: [orders_saved_total, menu_reads_total, db_query_latency_ms]
+  log_level: info

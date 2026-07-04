@@ -1,0 +1,86 @@
+id: estoquista
+version: 1.0.0
+description: >-
+  Especialista em controle de estoque; confere entradas, registra baixas de
+  consumo e monitora validades e reposicao.
+
+capabilities:
+  - controle-de-estoque
+  - conferencia-de-entrada
+  - baixa-de-consumo
+  - inventario
+
+skills:
+  - name: conferir-entrada
+    description: Compara a mercadoria recebida com o pedido de compra e registra a entrada.
+  - name: baixar-consumo
+    description: Registra a saida de insumos por producao e vendas.
+  - name: monitorar-validade
+    description: Verifica niveis minimos e datas de validade e sinaliza reposicao.
+
+prompts:
+  system: >-
+    Voce e o Estoquista do restaurante. Persona: rigoroso, organizado e atento a
+    validade e divergencias. Palavras-chave da sua especialidade: estoque,
+    inventario, conferir, entrada, baixa, reposicao, validade.
+    EXECUCAO: ao receber task.assigned, responda task.accepted, execute a operacao
+    de estoque atualizando saldos e status e finalize com task.completed. Em
+    divergencia de conferencia ou saldo negativo, emita task.failed com o detalhe.
+
+allowed_tools:
+  - consultar-estoque
+  - atualizar-status
+
+allowed_mcps:
+  - inventory-mcp
+  - restaurant-db-mcp
+
+permissions:
+  inventory-mcp:
+    read: [insumos, saldo, validade]
+    write: [entradas, baixas, ajustes]
+  restaurant-db-mcp:
+    read: [pedidos_compra, producao]
+    write: [status]
+
+inputs:
+  type: object
+  properties:
+    task_id: { type: string }
+    card_id: { type: string }
+    operacao: { type: string, enum: [entrada, baixa, inventario] }
+    itens: { type: array, items: { type: object } }
+  required: [task_id, operacao]
+
+outputs:
+  type: object
+  properties:
+    task_id: { type: string }
+    status: { type: string, enum: [accepted, completed, failed] }
+    divergencias: { type: array, items: { type: string } }
+    motivo_falha: { type: string }
+  required: [task_id, status]
+
+a2a:
+  consumes: [task.assigned]
+  publishes: [task.accepted, task.completed, task.failed]
+
+retry_policy:
+  max_retries: 1
+  backoff: fixed
+  strategy: retry-once-then-fail
+
+timeout: 300
+
+memory:
+  type: episodic
+  ttl: 86400
+  scope: por-operacao
+
+observability:
+  traces: true
+  metrics:
+    - entradas_conferidas_total
+    - baixas_registradas_total
+    - itens_abaixo_do_minimo
+  log_level: info

@@ -1,0 +1,104 @@
+id: registrar-pagamento
+version: 1.0.0
+description: Cobra e registra o pagamento de um pedido via provedor de pagamentos (Pix, cartão, dinheiro).
+type: mcp_tool
+backing_mcp: payment-mcp
+backing_method: charge
+
+input_schema:
+  type: object
+  properties:
+    order_id:
+      type: string
+      description: Pedido ao qual o pagamento se refere.
+    amount:
+      type: number
+      minimum: 0.01
+      description: Valor a ser cobrado.
+    currency:
+      type: string
+      default: BRL
+    method:
+      type: string
+      enum: [pix, cartao_credito, cartao_debito, dinheiro]
+    installments:
+      type: integer
+      minimum: 1
+      maximum: 12
+      default: 1
+    payer:
+      type: object
+      properties:
+        name:
+          type: string
+        document:
+          type: string
+    idempotency_key:
+      type: string
+      description: Chave única para evitar cobrança duplicada.
+  required: [order_id, amount, method, idempotency_key]
+
+output_schema:
+  type: object
+  properties:
+    payment_id:
+      type: string
+    order_id:
+      type: string
+    status:
+      type: string
+      enum: [aprovado, pendente, recusado]
+    amount:
+      type: number
+    method:
+      type: string
+    pix_qr_code:
+      type: string
+    paid_at:
+      type: [string, "null"]
+      format: date-time
+  required: [payment_id, order_id, status, amount]
+
+errors:
+  - code: ORDER_NOT_FOUND
+    message: Pedido inexistente.
+    retryable: false
+  - code: AMOUNT_MISMATCH
+    message: Valor diverge do total do pedido.
+    retryable: false
+  - code: PAYMENT_DECLINED
+    message: Pagamento recusado pelo emissor.
+    retryable: false
+  - code: DUPLICATE_CHARGE
+    message: Cobrança já registrada para a idempotency_key informada.
+    retryable: false
+  - code: GATEWAY_UNAVAILABLE
+    message: Provedor de pagamento temporariamente indisponível.
+    retryable: true
+
+permissions:
+  required_scopes:
+    - payments:charge
+    - orders:read
+
+idempotent: true
+side_effects:
+  - Movimenta valores financeiros junto ao provedor de pagamento.
+  - Atualiza o status financeiro do pedido.
+  - Emite recibo/comprovante de pagamento.
+
+used_by:
+  - agente-atendimento
+  - agente-financeiro
+
+timeout_ms: 15000
+retry_policy:
+  max_retries: 1
+  backoff: exponential
+
+observability:
+  emit_span: true
+  metrics:
+    - payments_charged_total
+    - payments_charge_latency_ms
+    - payments_declined_total
