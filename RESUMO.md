@@ -95,10 +95,13 @@ Cada movimentação registra: **agente responsável · horário · duração · 
 
 | Peça | O que faz |
 |------|-----------|
-| `app/backend/server.js` | Motor: Kanban, Event Bus, barramento A2A, MCPs mock, SSE e API HTTP. |
+| `app/backend/server.js` | Motor nativo: Kanban, Event Bus, barramento A2A, MCPs mock, SSE e API HTTP. |
+| `app/backend/graph.js` | Motor **LangGraph**: `StateGraph` (coordenador → condicional → especialistas → validação) com LangChain `ChatOpenAI`. |
 | `app/backend/registry.js` | Catálogo executável de agentes, MCPs, tools e colunas (derivado das specs). |
-| `app/backend/llm.js` | Cliente LLM (DeepSeek/OpenAI-compatível) que faz os agentes executarem de verdade. |
-| `app/frontend/index.html` | Quadro Kanban em tempo real (SSE) com criação de card, efeitos visuais e modal de resultado. |
+| `app/backend/llm.js` | Cliente LLM (DeepSeek/OpenAI-compatível) usado pelo motor nativo. |
+| `app/frontend/index.html` | Quadro Kanban em tempo real (SSE): criação de card, toggle de motor, aba do grafo, efeitos visuais e modal de resultado. |
+
+**Dois motores de orquestração** (toggle **⚙️ Motor** no topo): **LangGraph** (StateGraph real, padrão com chave LLM) e **Nativo** (event-driven zero-dep, com A2A retry/dead-letter). Ambos geram os mesmos eventos observáveis.
 
 | Rota | Faz |
 |------|-----|

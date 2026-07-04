@@ -118,6 +118,26 @@ auditoria e três históricos (card, agentes, chamadas MCP). Spec em
 | GET  | `/api/cards/:id` | Card + histórico completo |
 | GET  | `/api/observability` | Métricas, logs, spans, A2A, DLQ, chamadas MCP |
 | POST | `/api/seed` | Cria 5 cards de exemplo |
+| POST | `/api/mode` | Liga/desliga execução por IA |
+| POST | `/api/engine` | Alterna o motor: `langgraph` ⇄ `builtin` |
+| GET  | `/api/graph` | Diagrama Mermaid gerado pelo StateGraph do LangGraph |
+
+---
+
+## 🕸️ Motores de orquestração (LangGraph + nativo)
+
+O fluxo Coordenador → especialista → validação pode ser dirigido por **dois motores intercambiáveis** (toggle **⚙️ Motor** no cabeçalho):
+
+- **LangGraph** (padrão quando há chave LLM) — um **`StateGraph`** real do [`@langchain/langgraph`](app/backend/graph.js): nó *coordenador* (classifica com **LangChain `ChatOpenAI`** + saída estruturada) → **arestas condicionais** para os nós dos especialistas → nó *validação* → `END`. A aba **Grafo** mostra o diagrama Mermaid gerado pelo próprio grafo compilado.
+- **Nativo** — motor event-driven zero-dep embutido no `server.js` (com A2A retry/dead-letter completo).
+
+Ambos produzem os mesmos efeitos observáveis (Kanban, A2A, MCP, SSE). O LLM é o DeepSeek (compatível com OpenAI); troque em `app/backend/.env`.
+
+```bash
+npm install        # instala @langchain/langgraph, @langchain/openai, @langchain/core, zod
+cp app/backend/.env.example app/backend/.env   # e preencha LLM_API_KEY
+npm run dev
+```
 
 ---
 
@@ -178,8 +198,11 @@ restaurante-Agent-Cards-MCP-A2A/
 │   └── diagrams.md               # 7 diagramas Mermaid
 └── app/                          # projeção executável das specs (roda de verdade)
     ├── backend/
-    │   ├── server.js             # motor: Kanban, Event Bus, A2A, MCP mocks, SSE, API
-    │   └── registry.js           # agentes/MCPs/tools/colunas derivados das specs
+    │   ├── server.js             # motor nativo: Kanban, Event Bus, A2A, MCP mocks, SSE, API
+    │   ├── graph.js              # motor LangGraph: StateGraph + LangChain ChatOpenAI (DeepSeek)
+    │   ├── llm.js                # cliente LLM OpenAI-compatível (usado pelo motor nativo)
+    │   ├── registry.js           # agentes/MCPs/tools/colunas derivados das specs
+    │   └── .env.example          # modelo de configuração da chave LLM (.env é gitignored)
     └── frontend/
         └── index.html            # SPA do Kanban (tempo real via SSE)
 ```

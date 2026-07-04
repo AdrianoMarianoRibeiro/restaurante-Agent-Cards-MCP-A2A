@@ -7,5 +7,13 @@
     "start": "node app/backend/server.js",
     "dev": "PORT=7070 node app/backend/server.js"
   },
-  "engines": { "node": ">=18" }
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "@langchain/core": "^1.2.1",
+    "@langchain/langgraph": "^1.4.7",
+    "@langchain/openai": "^1.5.3",
+    "zod": "^4.4.3"
+  }
 }

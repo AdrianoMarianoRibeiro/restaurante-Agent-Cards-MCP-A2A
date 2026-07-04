@@ -18,6 +18,11 @@ const llm = require('./llm');
 const PORT = process.env.PORT || 7070;
 let AI_MODE = llm.enabled(); // execução real via LLM quando há chave
 
+// Motor de orquestração: 'builtin' (nativo, event-driven) | 'langgraph' (StateGraph)
+let ENGINE = 'builtin';
+let GRAPH_AVAILABLE = false;
+let graphEngine = null;
+
 function thinking(agent, card_id, on) {
   broadcast({ kind: 'thinking', agent, card_id, on, ts: new Date(CLOCK).toISOString() });
 }
@@ -117,10 +122,10 @@ function mcpCall(mcpId, method, actor, args = {}) {
 // ============================================================================
 // A2A BUS — comunicação agente-a-agente com envelope, retry, ack, DLQ
 // ============================================================================
-function a2aSend({ from, to, type, card_id, trace_id, payload, maxRetries = 2 }) {
+function a2aSend({ from, to, type, card_id, trace_id, payload, maxRetries = 2, route = true }) {
   const env = {
     id: uid('a2a'), protocol: 'a2a/1.0', from, to, type,
-    card_id, trace_id, payload, state: 'SENT',
+    card_id, trace_id, payload, state: 'SENT', route,
     attempt: 1, max_retries: maxRetries, ts: now(), acked: false, history: [],
   };
   env.history.push({ state: 'SENT', ts: now() });
@@ -163,9 +168,9 @@ function deliver(env, delay = 350) {
     updateA2A(env, 'ACKED');
     log('info', `A2A ACK ${env.to} [${env.type}]`, env.to, { msg: env.id });
 
-    // roteia para handler do agente destino
+    // roteia para handler do agente destino (pulado no modo LangGraph: route=false)
     const fn = handlers.get(`a2a:${env.to}:${env.type}`);
-    if (fn) fn.forEach((h) => h(env));
+    if (env.route !== false && fn) fn.forEach((h) => h(env));
   }, delay);
 }
 
@@ -267,6 +272,13 @@ async function classify(card) {
 async function handleCardCreated(ev) {
   const card = store.cards.get(ev.payload.card_id);
   if (!card) return;
+
+  // Motor LangGraph dirige o fluxo (coordenador → especialista → validação)
+  if (ENGINE === 'langgraph' && graphEngine) {
+    try { await graphEngine.run(card); return; }
+    catch (e) { log('error', `LangGraph run falhou: ${e.message} — usando motor nativo`, 'system'); }
+  }
+
   const trace_id = card.trace_id;
   span(trace_id, 'coordenador.analyze', 'coordenador', { card: card.id });
   moveCard(card, 'analysis', 'coordenador', 'Coordenador iniciou análise');
@@ -395,6 +407,85 @@ onA2A('coordenador', 'task.completed', handleTaskCompleted);
 registerSpecialists();
 
 // ============================================================================
+// MOTOR LANGGRAPH — hooks (efeitos colaterais) + inicialização
+// ============================================================================
+function makeGraphHooks() {
+  return {
+    onAnalyzeStart: async (cardId) => {
+      const card = store.cards.get(cardId); if (!card) return;
+      span(card.trace_id, 'coordenador.analyze', 'coordenador', { card: cardId });
+      moveCard(card, 'analysis', 'coordenador', 'Coordenador (LangGraph) iniciou análise');
+      thinking('coordenador', cardId, true);
+    },
+    onClassified: async (cardId, agentId, reason) => {
+      const card = store.cards.get(cardId); if (!card) return;
+      const a = AGENTS[agentId];
+      thinking('coordenador', cardId, false);
+      card.classification = { chosen: agentId, chosen_name: a.name, score: 'IA', matched: [], reason, ai: true, engine: 'langgraph', ranking: [] };
+      emit('task.assigned', { card_id: cardId, agent: agentId }, { actor: 'coordenador' });
+      card.assignee = agentId;
+      moveCard(card, 'todo', 'coordenador', `Delegado a ${a.name} (LangGraph)`);
+      a2aSend({ from: 'coordenador', to: agentId, type: 'task.assigned', card_id: cardId, trace_id: card.trace_id, payload: { reason }, route: false });
+      broadcast({ kind: 'card', card: publicCard(card) });
+    },
+    onExecuteStart: async (cardId, agentId) => {
+      const card = store.cards.get(cardId); if (!card) return;
+      span(card.trace_id, `${agentId}.execute`, agentId, { card: cardId });
+      a2aSend({ from: agentId, to: 'coordenador', type: 'task.accepted', card_id: cardId, trace_id: card.trace_id, payload: {}, route: false });
+      moveCard(card, 'execution', agentId, `${AGENTS[agentId].name} aceitou (LangGraph)`);
+      metric(null, agentId);
+      thinking(agentId, cardId, true);
+    },
+    onExecuted: async (cardId, agentId, r) => {
+      const card = store.cards.get(cardId); if (!card) return;
+      const agent = AGENTS[agentId];
+      const used = [];
+      for (const mcpId of agent.mcps) {
+        const method = MCPS[mcpId].methods[0];
+        used.push({ mcp: mcpId, method, result: mcpCall(mcpId, method, agentId, { card_id: cardId, item: card.title }) });
+      }
+      card.result = { summary: r.summary, steps: r.steps, note: r.note, mcps: used, ai: true, engine: 'langgraph', at: now() };
+      thinking(agentId, cardId, false);
+      broadcast({ kind: 'card', card: publicCard(card) });
+      moveCard(card, 'waiting', agentId, `${agent.name} concluiu (LangGraph) — aguardando validação`);
+      a2aSend({ from: agentId, to: 'coordenador', type: 'task.completed', card_id: cardId, trace_id: card.trace_id, payload: { result: card.result }, route: false });
+    },
+    onValidate: async (cardId) => {
+      const card = store.cards.get(cardId); if (!card) return;
+      span(card.trace_id, 'coordenador.validate', 'coordenador', { card: cardId });
+      thinking('coordenador', cardId, true);
+      await new Promise((res) => setTimeout(res, 500));
+      thinking('coordenador', cardId, false);
+      emit('card.validated', { card_id: cardId }, { actor: 'coordenador' });
+      moveCard(card, 'done', 'coordenador', 'Coordenador validou e finalizou (LangGraph)');
+      emit('card.done', { card_id: cardId }, { actor: 'coordenador' });
+      metric('cards_done');
+    },
+    classifyKeyword: (cardId) => {
+      const card = store.cards.get(cardId);
+      const { best } = classifyKeyword(card);
+      return { agent: best.agent, reason: best.reason };
+    },
+    log: (level, msg, actor) => log(level, msg, actor || 'langgraph'),
+  };
+}
+
+function initGraph() {
+  if (!llm.enabled()) { log('info', 'LangGraph desativado (sem chave LLM) — motor nativo', 'system'); return; }
+  try {
+    const { buildGraph } = require('./graph');
+    graphEngine = buildGraph({ agents: AGENTS, llmCfg: llm.CFG, hooks: makeGraphHooks() });
+    GRAPH_AVAILABLE = true;
+    ENGINE = 'langgraph'; // padrão quando disponível
+    log('info', `Motor LangGraph inicializado (${llm.CFG.model}) — padrão`, 'system');
+  } catch (e) {
+    GRAPH_AVAILABLE = false;
+    log('warn', `LangGraph indisponível: ${e.message} — motor nativo`, 'system');
+  }
+}
+initGraph();
+
+// ============================================================================
 // API
 // ============================================================================
 function createCard({ title, description = '', priority = 'normal' }) {
@@ -445,7 +536,20 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  if (p === '/api/registry') return send(res, 200, { columns: COLUMNS, agents: AGENTS, mcps: MCPS, tools: TOOLS, ai: { available: llm.enabled(), enabled: AI_MODE, model: llm.CFG.model, base: llm.CFG.base } });
+  if (p === '/api/registry') return send(res, 200, { columns: COLUMNS, agents: AGENTS, mcps: MCPS, tools: TOOLS, ai: { available: llm.enabled(), enabled: AI_MODE, model: llm.CFG.model, base: llm.CFG.base }, engine: { current: ENGINE, langgraph_available: GRAPH_AVAILABLE } });
+  if (p === '/api/engine' && req.method === 'POST') {
+    const body = await readBody(req);
+    if (body.engine === 'langgraph' && !GRAPH_AVAILABLE) return send(res, 400, { error: 'LangGraph indisponível (instale deps + configure chave)' });
+    if (['builtin', 'langgraph'].includes(body.engine)) ENGINE = body.engine;
+    log('info', `Motor de orquestração → ${ENGINE}`, 'system');
+    broadcast({ kind: 'engine', engine: ENGINE });
+    return send(res, 200, { engine: ENGINE });
+  }
+  if (p === '/api/graph') {
+    if (!graphEngine) return send(res, 200, { mermaid: null, note: 'LangGraph não inicializado' });
+    const mermaid = await graphEngine.mermaid();
+    return send(res, 200, { mermaid });
+  }
   if (p === '/api/mode' && req.method === 'POST') {
     const body = await readBody(req);
     if (!llm.enabled() && body.ai) return send(res, 400, { error: 'nenhuma chave LLM configurada' });

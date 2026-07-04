@@ -94,6 +94,7 @@
   <h1>🍽️ Restaurante Multiagente</h1>
   <span class="sub">Coordenador → A2A → Especialistas · MCP</span>
   <div class="grow"></div>
+  <button id="engine-toggle" onclick="toggleEngine()">⚙️ Motor</button>
   <button id="ai-toggle" class="ai" onclick="toggleAI()">🤖 IA</button>
   <span class="sub"><span id="dot" class="dot"></span> stream</span>
   <button onclick="seed()">Popular exemplos</button>
@@ -109,6 +110,7 @@
       <button class="tab" data-t="agents">Agentes</button>
       <button class="tab" data-t="a2a">A2A</button>
       <button class="tab" data-t="mcp">MCP</button>
+      <button class="tab" data-t="graph">Grafo</button>
       <button class="tab" data-t="obs">Métricas</button>
     </div>
 
@@ -127,6 +129,11 @@
     <div class="tabpane" data-p="agents"><div class="agents" id="agents"></div></div>
     <div class="tabpane" data-p="a2a"><div id="a2a"></div></div>
     <div class="tabpane" data-p="mcp"><div id="mcp"></div></div>
+    <div class="tabpane" data-p="graph">
+      <p class="hint">Grafo <b>LangGraph</b> (StateGraph) que orquestra o fluxo quando o motor LangGraph está ativo. Gerado pelo próprio grafo compilado no backend.</p>
+      <button onclick="loadGraph()">↻ Recarregar grafo</button>
+      <div id="graph-view" style="margin-top:10px"></div>
+    </div>
     <div class="tabpane" data-p="obs">
       <div class="metrics" id="metrics"></div>
       <label>Logs recentes</label><div id="logs"></div>
@@ -140,7 +147,7 @@
 
 <script>
 const COLS=[["backlog","Backlog"],["todo","A Fazer"],["analysis","Em Análise"],["execution","Em Execução"],["waiting","Aguardando"],["done","Concluído"],["cancelled","Cancelado"]];
-const cards=new Map(); let AGENTS={}; let AI={enabled:false,model:''};
+const cards=new Map(); let AGENTS={}; let AI={enabled:false,model:''}; let ENGINE={current:'builtin',available:false};
 const thinkAgents=new Set(); const thinkCards=new Set();
 const M={cards_created:0,cards_done:0,a2a_sent:0,a2a_acked:0,mcp_calls:0,cards_cancelled:0,a2a_retried:0};
 const esc=s=>(s||'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
@@ -163,7 +170,7 @@ function renderBoard(){
         <div class="meta">
           ${c.assignee_emoji?`<span class="badge">${c.assignee_emoji} ${esc(c.assignee_name||'')}</span>`:''}
           <span class="badge ${c.priority}">${c.priority}</span>
-          ${cls?`<span class="badge">${cls.engine==='llm'?'🤖 IA':'🔤 '+cls.score+'pts'}</span>`:''}
+          ${cls?`<span class="badge">${cls.engine==='langgraph'?'🕸️ LangGraph':cls.engine==='llm'?'🤖 IA':'🔤 '+cls.score+'pts'}</span>`:''}
           ${ai?'<span class="badge ai">✨ executado</span>':''}
         </div>
         ${c.result&&c.result.summary&&(c.status==='done'||c.status==='waiting')?`<div class="res">${esc(c.result.summary.slice(0,120))}</div>`:''}
@@ -215,6 +222,7 @@ ev.onmessage=(e)=>{
     else{thinkAgents.delete(m.agent); if(m.card_id)thinkCards.delete(m.card_id);}
     renderAgents(); renderBoard(); return; }
   if(m.kind==='mode'){ AI.enabled=m.ai; AI.model=m.model; paintAI(); return; }
+  if(m.kind==='engine'){ ENGINE.current=m.engine; paintEngine(); return; }
   if(m.kind==='a2a'){ if(m.state==='SENT')M.a2a_sent++; if(m.state==='ACKED')M.a2a_acked++; if(m.state==='RETRYING')M.a2a_retried++; renderMetrics();
     prepend('a2a',`<b>${AGENTS[m.from]?.emoji||''} ${m.from}</b> <span class="arrow">→</span> <b>${AGENTS[m.to]?.emoji||''} ${m.to}</b> <span class="badge">${m.type}</span> <span class="state ${m.state}">${m.state}</span>${m.attempt>1?` <span class="k">tent.${m.attempt}</span>`:''}`,true);
     if(m.type==='task.assigned'&&m.state==='SENT')renderAgents(m.to); return; }
@@ -225,7 +233,7 @@ ev.onmessage=(e)=>{
 
 function showClass(c){
   const cl=c.classification; if(!cl)return;
-  document.getElementById('last-class').innerHTML=`<div class="row"><b>🧭 Classificação do Coordenador</b> <span class="badge">${cl.engine==='llm'?'🤖 LLM':'🔤 keyword'}</span><br>
+  document.getElementById('last-class').innerHTML=`<div class="row"><b>🧭 Classificação do Coordenador</b> <span class="badge">${cl.engine==='langgraph'?'🕸️ LangGraph':cl.engine==='llm'?'🤖 LLM':'🔤 keyword'}</span><br>
     <span class="k">Card:</span> ${esc(c.title)}<br>
     <span class="k">Escolhido:</span> <b>${AGENTS[cl.chosen]?.emoji||''} ${esc(cl.chosen_name)}</b><br>
     <span class="k">Motivo:</span> ${esc(cl.reason||'—')}</div>`;
@@ -245,7 +253,7 @@ function openCard(id){
       <span class="badge">status: ${c.status}</span>
       <span class="badge ${c.priority}">${c.priority}</span>
       ${c.assignee_emoji?`<span class="badge">${c.assignee_emoji} ${esc(c.assignee_name)}</span>`:''}
-      <span class="badge">${cl.engine==='llm'?'🤖 classificado por IA':'🔤 keyword'}</span>
+      <span class="badge">${cl.engine==='langgraph'?'🕸️ classificado por LangGraph':cl.engine==='llm'?'🤖 classificado por IA':'🔤 keyword'}</span>
     </div>
     <div class="sec"><h4>🧭 Decisão do Coordenador</h4>${esc(cl.reason||'—')}</div>
     ${r.summary?`<div class="sec"><h4>${r.ai?'✨ Resultado (executado pela IA)':'⚙️ Resultado'}</h4>
@@ -275,14 +283,31 @@ function clearLocal(){ cards.clear(); thinkAgents.clear(); thinkCards.clear();
 async function resetAll(){ if(!confirm('Reiniciar todo o quadro e limpar histórico/métricas?'))return; await fetch('/api/reset',{method:'POST'}); clearLocal(); }
 async function toggleAI(){ if(!AI.available)return alert('Nenhuma chave LLM configurada no servidor.'); const r=await fetch('/api/mode',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ai:!AI.enabled})}); const d=await r.json(); AI.enabled=d.ai; paintAI(); }
 function paintAI(){ const b=document.getElementById('ai-toggle'); b.classList.toggle('off',!AI.enabled); b.textContent=AI.enabled?`🤖 IA: ${AI.model}`:'🤖 IA: off'; }
+function paintEngine(){ const b=document.getElementById('engine-toggle'); if(!b)return; const lg=ENGINE.current==='langgraph';
+  b.textContent=lg?'🕸️ Motor: LangGraph':'⚙️ Motor: Nativo'; b.style.borderColor=lg?'var(--purple)':'var(--line)'; b.style.color=lg?'var(--purple)':'var(--txt)'; }
+async function toggleEngine(){ const next=ENGINE.current==='langgraph'?'builtin':'langgraph';
+  if(next==='langgraph'&&!ENGINE.available)return alert('LangGraph indisponível: configure a chave LLM em app/backend/.env e reinicie o servidor.');
+  const r=await fetch('/api/engine',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({engine:next})});
+  const d=await r.json(); if(d.engine){ENGINE.current=d.engine;paintEngine();} else if(d.error)alert(d.error); }
+async function loadGraph(){
+  const el=document.getElementById('graph-view'); el.innerHTML='<div class="hint">carregando grafo do LangGraph…</div>';
+  let d; try{ d=await (await fetch('/api/graph')).json(); }catch(e){ el.innerHTML='<div class="hint">erro ao buscar grafo</div>'; return; }
+  if(!d.mermaid){ el.innerHTML='<div class="hint">LangGraph não inicializado. Defina LLM_API_KEY em app/backend/.env e reinicie o servidor.</div>'; return; }
+  el.innerHTML='<div class="mermaid" style="background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:10px">'+d.mermaid+'</div>';
+  try{
+    if(!window.mermaid){ const m=await import('https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs'); window.mermaid=m.default; window.mermaid.initialize({startOnLoad:false,theme:'dark'}); }
+    await window.mermaid.run({nodes:[el.querySelector('.mermaid')]});
+  }catch(e){ el.innerHTML='<div class="hint">Fonte Mermaid do grafo (cole em mermaid.live para visualizar):</div><pre style="white-space:pre-wrap;font-size:11px;background:var(--panel2);padding:10px;border-radius:8px;overflow:auto">'+esc(d.mermaid)+'</pre>'; }
+}
 
 document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>{
   document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));b.classList.add('active');
   document.querySelectorAll('.tabpane').forEach(p=>p.classList.toggle('active',p.dataset.p===b.dataset.t));
+  if(b.dataset.t==='graph')loadGraph();
 });
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeModal();});
 
-fetch('/api/registry').then(r=>r.json()).then(d=>{AGENTS=d.agents;AI=d.ai||{};renderAgents();renderMetrics();paintAI();});
+fetch('/api/registry').then(r=>r.json()).then(d=>{AGENTS=d.agents;AI=d.ai||{};ENGINE={current:(d.engine&&d.engine.current)||'builtin',available:!!(d.engine&&d.engine.langgraph_available)};renderAgents();renderMetrics();paintAI();paintEngine();});
 renderBoard();
 </script>
 </body>
